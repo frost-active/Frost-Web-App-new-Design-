@@ -190,16 +190,18 @@ const frostMarkup = String.raw`<style id="frost-mobile-fix">
         <svg class="rings" id="ringChart" viewBox="0 0 300 300"></svg>
         <div class="digest" id="digest"></div>
       </div>
-      <div style="display:flex;flex-direction:column;gap:14px">
+      <div class="stats-side">
         <div class="card"><h2>Overview <span class="r" id="rangeLbl">today</span></h2>
           <div class="kpi" id="kpi"></div></div>
+        <!-- Water trend is temporarily hidden; keep this section available for a future release.
         <div class="card"><h2>Water trend <span class="r" id="waterTrendLbl">days at or above daily goal in blue</span></h2>
           <div class="bars" id="waterBars"></div><div class="xlab" id="waterLab"></div></div>
+        -->
+        <div class="card stats-ack-card">
+          <h2>Acknowledgements <span class="r" id="ackRangeLbl">every reminder today</span></h2>
+          <div id="ackPanel"></div>
+        </div>
       </div>
-    </div>
-    <div class="card" style="margin-top:14px">
-      <h2>Acknowledgements <span class="r" id="ackRangeLbl">every reminder today</span></h2>
-      <div id="ackPanel"></div>
     </div>
   </section>
 
@@ -1464,13 +1466,12 @@ function kpis(){
   const total=series.reduce((a,b)=>a+b,0);
   const met=series.filter(v=>v>=daily).length;
   let streak=0;for(let i=series.length-1;i>=0;i--){if(series[i]>=daily)streak++;else break;}
-  const adh=Math.round(overallAdherence().rate*100);
   const rawPct=period?Math.round(total/period*100):0;
   const fillPct=clamp(rawPct,0,100);
   const goalName=range==='day'?'daily goal':range==='week'?'weekly goal':'monthly goal';
   const intakeLabel=range==='day'?'Intake':range==='week'?'Weekly intake':'Monthly intake';
   const daysLabel=range==='month'?daysInMonthForStats():range==='week'?7:1;
-  const teal=cvar('--teal'), sky=cvar('--sky');
+  const sky=cvar('--sky');
   const cap=Math.max(series.length,streak,6), shown=Math.min(cap,14);
   let flames='';for(let i=0;i<shown;i++)flames+=`<span class="${i<streak?'lit':''}"></span>`;
 
@@ -1482,24 +1483,25 @@ function kpis(){
       <div class="gfx">${donut(count?met/count*100:0,sky)}<div class="dlabel">${met}/${count||0}</div></div>
       <div class="txt"><p>Goal met</p><b>${met}<small>/${count||0}</small></b><small class="sub">days at or above ${daily} ml</small></div></div>
     <div class="k">
-      <div class="gfx">${donut(adh,teal)}<div class="dlabel">${adh}%</div></div>
-      <div class="txt"><p>Adherence</p><b>${adh}%</b><small class="sub">ACK / (ACK + MISS)</small></div></div>
-    <div class="k">
       <div class="gfx"><div class="flames">${flames}</div></div>
       <div class="txt"><p>Streak</p><b>${streak}</b><small class="sub">consecutive days ≥ ${daily} ml</small></div></div>`;
 
   const trendLbl=document.getElementById('waterTrendLbl');
   if(trendLbl) trendLbl.textContent=`days at or above ${daily} ml daily goal in blue`;
 
-  if(!series.length){
-    document.getElementById('waterBars').innerHTML='<div class="ackEmpty" style="padding:12px 0">No water data in this range.</div>';
-    document.getElementById('waterLab').innerHTML='';
-  } else {
-    const mx=Math.max(...series,daily,1);
-    document.getElementById('waterBars').innerHTML=series.map(v=>`<div class="b ${v>=daily?'hi':''}"><i style="height:${8+v/mx*88}px" title="${v} ml of ${daily} ml daily"></i></div>`).join('');
-    document.getElementById('waterLab').innerHTML = dateLabels
-      ? dateLabels.map(d=>`<span>${range==='day'?'today':String(d).length>=10?String(d).slice(5):d}</span>`).join('')
-      : series.map((_,i)=>`<span>${series.length===1?'today':''}</span>`).join('');
+  const waterBars=document.getElementById('waterBars');
+  const waterLab=document.getElementById('waterLab');
+  if(waterBars && waterLab){
+    if(!series.length){
+      waterBars.innerHTML='<div class="ackEmpty" style="padding:12px 0">No water data in this range.</div>';
+      waterLab.innerHTML='';
+    } else {
+      const mx=Math.max(...series,daily,1);
+      waterBars.innerHTML=series.map(v=>`<div class="b ${v>=daily?'hi':''}"><i style="height:${8+v/mx*88}px" title="${v} ml of ${daily} ml daily"></i></div>`).join('');
+      waterLab.innerHTML = dateLabels
+        ? dateLabels.map(d=>`<span>${range==='day'?'today':String(d).length>=10?String(d).slice(5):d}</span>`).join('')
+        : series.map((_,i)=>`<span>${series.length===1?'today':''}</span>`).join('');
+    }
   }
   document.getElementById('rangeLbl').textContent=range==='day'?'today':range==='week'?'last 7 days':'this month';
 }
