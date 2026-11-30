@@ -1506,7 +1506,9 @@ function kpis(){
   document.getElementById('rangeLbl').textContent=range==='day'?'today':range==='week'?'last 7 days':'this month';
 }
 function digest(){
-  const active=CATS.filter(c=>c.on);
+  let active=syncedCategories().filter(c=>c.on);
+  if(!active.length) active=CATS.filter(c=>c.on);
+  active=active.filter(c=>STAT_FIELD[c.k]);
   const hasData=hasRealStats() && statRecordsForRange().length>0;
 
   if(!hasData || !active.length){
@@ -1516,9 +1518,29 @@ function digest(){
     return;
   }
 
-  const stats=active.map(c=>({c,st:catStat(c)})).sort((a,b)=>b.st.rate-a.st.rate);
+  const dates=ackDatesForRange();
+  const byDate=new Map(storedStatistics.map(record=>[record.date,record]));
+  const stats=active.map(c=>{
+    let ack=0,miss=0,scheduled=0;
+    dates.forEach(date=>{
+      const record=byDate.get(date);
+      const field=STAT_FIELD[c.k];
+      ack+=Math.max(0,Number(record?.[field+'_ack']||0));
+      miss+=Math.max(0,Number(record?.[field+'_miss']||0));
+      scheduled+=plannedSlotsForDate(c.k,date);
+    });
+    const done=Math.min(ack,scheduled);
+    const due=scheduled;
+    return {c,st:{rate:due?done/due:0,done,due,miss:Math.min(miss,Math.max(0,due-done))}};
+  }).sort((a,b)=>b.st.rate-a.st.rate);
   const best=stats[0], worst=stats[stats.length-1];
-  const overall=Math.round(overallAdherence().rate*100);
+  const categoryBreakdown=stats.map(({c,st})=>st.due
+    ? `<b>${c.label}</b> ${st.done}/${st.due} acknowledged (${Math.round(st.rate*100)}%)`
+    : `<b>${c.label}</b> no reminders scheduled`).join('; ');
+  const doneTotal=stats.reduce((total,item)=>total+item.st.done,0);
+  const dueTotal=stats.reduce((total,item)=>total+item.st.due,0);
+  const missedTotal=stats.reduce((total,item)=>total+item.st.miss,0);
+  const overall=Math.round(dueTotal?doneTotal/dueTotal*100:0);
   const win=range==='day'?'today':range==='week'?'over the last 7 days':'this month';
 
   const {series, daily, period} = waterSeriesForRange();
@@ -1529,14 +1551,16 @@ function digest(){
   let streak=0;for(let i=series.length-1;i>=0;i--){if(series[i]>=daily)streak++;else break;}
 
   let good;
-  if(overall>=80){
-    good=`Strong run ${win} — <b>${overall}%</b> of reminders acknowledged, led by <b>${best.c.label}</b> at <b>${Math.round(best.st.rate*100)}%</b> (${best.st.done}/${best.st.due}). Hydration is at <b>${waterPct}%</b> of the ${range==='day'?'daily':'period'} goal.`;
+  if(overall===0){
+    good=`No reminders acknowledged ${win} yet. By category: ${categoryBreakdown}. Water intake ${Math.round(total)} ml · <b>${waterPct}%</b> of ${range==='day'?daily:period} ml.`;
+  } else if(overall>=80){
+    good=`Strong run ${win} — <b>${overall}%</b> of scheduled reminders acknowledged, led by <b>${best.c.label}</b> at <b>${Math.round(best.st.rate*100)}%</b> (${best.st.done} ack / ${best.st.due} scheduled). By category: ${categoryBreakdown}. Hydration is at <b>${waterPct}%</b> of the ${range==='day'?'daily':'period'} goal.`;
   } else if(range==='day'){
-    good=`<b>${best.c.label}</b> is your best today at <b>${Math.round(best.st.rate*100)}%</b> (${best.st.done} ack / ${best.st.due} due). Hydration ${Math.round(total)} ml · <b>${waterPct}%</b> of ${daily} ml.`+(streak?' Water goal already on track.':'');
+    good=`<b>${best.c.label}</b> is your best today at <b>${Math.round(best.st.rate*100)}%</b> (${best.st.done} ack / ${best.st.due} scheduled). By category: ${categoryBreakdown}. Water intake ${Math.round(total)} ml · <b>${waterPct}%</b> of ${daily} ml.`+(streak?' Water goal already on track.':'');
   } else {
     const streakBit = streak>1 ? ' — <b>'+streak+'</b> in a row right now' : '';
     const waterBit = `, hydration <b>${Math.round(total)}</b> ml · <b>${waterPct}%</b> of ${period} ml (${met}/${n} days at daily goal)${streakBit}`;
-    good=`<b>${best.c.label}</b> held up best ${win} at <b>${Math.round(best.st.rate*100)}%</b> (${best.st.done}/${best.st.due})${waterBit}.`;
+    good=`<b>${best.c.label}</b> held up best ${win} at <b>${Math.round(best.st.rate*100)}%</b> (${best.st.done} ack / ${best.st.due} scheduled). By category: ${categoryBreakdown}${waterBit}.`;
   }
 
   let work;
@@ -1545,10 +1569,14 @@ function digest(){
   const waterNote = (shortDays>0 && range!=='day')
     ? 'Water fell short of the daily goal on <b>'+shortDays+'</b> day'+(shortDays===1?'':'s')+'.'
     : waterPct<100 ? 'Hydration is at <b>'+waterPct+'%</b> of the '+ (range==='day'?'daily':'period') +' goal.' : 'Keep the rhythm.';
-  if(worst.st.due===0 && overall===0) work=`No acknowledgements recorded yet ${win}. ACK=0, MISS=0 across categories. ${waterNote}`;
-  else if(worst.st.rate>=0.75) work=`Nothing badly slipping — even <b>${worst.c.label}</b> sits at <b>${wpc}%</b> (${worst.st.done} ack, ${worst.st.miss} miss). ${waterNote}`;
-  else if(worst.c.k==='eye') work=`<b>Eye breaks</b> are the weak spot at <b>${wpc}%</b> (${worst.st.done} ack, ${worst.st.miss} miss) — they come often, so try acting on just the next one.`;
-  else work=`<b>${worst.c.label}</b> needs attention — <b>${wpc}%</b> ${range==='day'?'so far today':win} (${worst.st.done} ack, ${worst.st.miss} miss). ${waterNote}`;
+  if(overall===0){
+    const reminderStatus=dueTotal
+      ? `Across active categories, 0 of ${dueTotal} scheduled reminders were acknowledged${missedTotal?`; ${missedTotal} marked missed`:''}.`
+      : 'No reminders were scheduled in this range.';
+    work=reminderStatus;
+  } else if(worst.st.rate>=0.75) work=`Nothing badly slipping — even <b>${worst.c.label}</b> sits at <b>${wpc}%</b> (${worst.st.done} ack / ${worst.st.due} scheduled${worst.st.miss?`; ${worst.st.miss} missed`:''}). ${waterNote}`;
+  else if(worst.c.k==='eye') work=`<b>Eye breaks</b> are the weak spot at <b>${wpc}%</b> (${worst.st.done} ack / ${worst.st.due} scheduled${worst.st.miss?`; ${worst.st.miss} missed`:''}) — they come often, so try acting on just the next one.`;
+  else work=`<b>${worst.c.label}</b> needs attention — <b>${wpc}%</b> ${range==='day'?'so far today':win} (${worst.st.done} ack / ${worst.st.due} scheduled${worst.st.miss?`; ${worst.st.miss} missed`:''}). ${waterNote}`;
 
   document.getElementById('digest').innerHTML=`
     <div class="ln good"><span class="ic">✓</span><span>${good}</span></div>
