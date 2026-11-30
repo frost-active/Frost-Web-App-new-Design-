@@ -35,6 +35,21 @@ data class ChallengeHabitSnapshot(
     val textX: Int = 120, val textY: Int = 100, val textSize: Int = 1, val textColor: Int = 65535, val textAlign: Int = 1, val textWidth: Int = 180,
 )
 
+/** What the new-challenge wizard submits to the `createChallenge` Cloud Function. */
+data class ChallengeDraftSubmission(
+    val name: String,
+    val habit: ChallengeHabitDraft,
+    val startDate: String,
+    val endDate: String,
+    val durationDays: Int,
+    val timezone: String,
+    val invitees: List<ChallengeInvitee>,
+    val includeCreator: Boolean,
+    val deviceEventId: String?,
+)
+
+data class ChallengeInvitee(val uid: String, val name: String)
+
 data class Challenge(
     val id: String, val name: String?, val creatorId: String, val creatorName: String, val creatorParticipates: Boolean,
     val habit: ChallengeHabitSnapshot, val startDate: String, val endDate: String, val durationDays: Int, val timezone: String,

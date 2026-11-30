@@ -72,6 +72,8 @@ object FrostProtocol {
         TIME_SET_PREFIX + now.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
 
     fun setVolume(volume: Int): String { require(volume in 0..30) { "Volume must be between 0 and 30." }; return SET_VOLUME_PREFIX + volume }
+    /** Hydration goal as the web app sets it from the Configure tab (`SET:GOAL <ml>`, 0–6000 in steps of 100). */
+    fun setGoal(ml: Int): String { require(ml in 0..6000) { "Goal must be between 0 and 6000 ml." }; return "SET:GOAL $ml" }
     fun setConsumptionGoal(ml: Int): String { require(ml in 100..10000) { "Goal must be between 100 ml and 10000 ml." }; return CONSUMPTION_GOAL_PREFIX + ml }
 
     /** SSID and password must not contain `|` (the command separator). */
@@ -173,6 +175,9 @@ class FrostSession(private val link: FrostLink) {
     }
 
     suspend fun otaInfo(): String = link.sendAndRead(FrostProtocol.OTA_INFO)
+
+    /** Reads the characteristic without sending anything (frost.py option 13). */
+    suspend fun readRaw(): String = link.readStatus()
 
     /** `JSON_BEGIN` → `JSON_CHUNK:` x N (40 chars) → `JSON_END`, expecting `OK:JSON_APPLIED`. */
     suspend fun sendJsonConfiguration(config: JsonObject, onProgress: (sent: Int, total: Int) -> Unit = { _, _ -> }): String {
