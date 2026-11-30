@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FROST Aura</string>
+    <string name="channel_device">Device connection</string>
+    <string name="channel_challenges">Challenges</string>
+    <string name="channel_summary">Daily summary</string>
+    <string name="channel_reminders">Habit reminders</string>
+</resources>

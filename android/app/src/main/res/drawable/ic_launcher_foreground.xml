@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- snowflake-like aura mark in champagne gold -->
+    <group android:scaleX="0.62" android:scaleY="0.62" android:pivotX="54" android:pivotY="54">
+        <path android:strokeColor="#FFD8B26A" android:strokeWidth="5" android:strokeLineCap="round" android:fillColor="#00000000"
+            android:pathData="M54,18 L54,90 M23,36 L85,72 M23,72 L85,36" />
+        <path android:strokeColor="#FFD8B26A" android:strokeWidth="4" android:strokeLineCap="round" android:fillColor="#00000000"
+            android:pathData="M46,26 L54,34 L62,26 M46,82 L54,74 L62,82 M28,52 L38,50 L36,40 M80,56 L70,58 L72,68 M28,56 L38,58 L36,68 M80,52 L70,50 L72,40" />
+        <path android:fillColor="#FFD8B26A" android:pathData="M54,46 a8,8 0 1,0 0.01,0 z" />
+    </group>
+</vector>
