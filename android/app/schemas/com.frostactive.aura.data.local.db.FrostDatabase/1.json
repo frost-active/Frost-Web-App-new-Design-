@@ -1,0 +1,155 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "0b5282616de4b71b8b712119e322b305",
+    "entities": [
+      {
+        "tableName": "day_stats",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`mac` TEXT NOT NULL, `date` TEXT NOT NULL, `deviceDate` TEXT NOT NULL, `hydMl` INTEGER NOT NULL, `hydGoalMl` INTEGER NOT NULL, `hydAck` INTEGER NOT NULL, `hydMiss` INTEGER NOT NULL, `strAck` INTEGER NOT NULL, `strMiss` INTEGER NOT NULL, `eyeAck` INTEGER NOT NULL, `eyeMiss` INTEGER NOT NULL, `walkAck` INTEGER NOT NULL, `walkMiss` INTEGER NOT NULL, `meditAck` INTEGER NOT NULL, `meditMiss` INTEGER NOT NULL, `medAck` INTEGER NOT NULL, `medMiss` INTEGER NOT NULL, `custAck` INTEGER NOT NULL, `custMiss` INTEGER NOT NULL, `medEntries` TEXT NOT NULL, `custEntries` TEXT NOT NULL, PRIMARY KEY(`mac`, `date`))",
+        "fields": [
+          {
+            "fieldPath": "mac",
+            "columnName": "mac",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "date",
+            "columnName": "date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deviceDate",
+            "columnName": "deviceDate",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hydMl",
+            "columnName": "hydMl",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hydGoalMl",
+            "columnName": "hydGoalMl",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hydAck",
+            "columnName": "hydAck",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hydMiss",
+            "columnName": "hydMiss",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "strAck",
+            "columnName": "strAck",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "strMiss",
+            "columnName": "strMiss",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eyeAck",
+            "columnName": "eyeAck",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eyeMiss",
+            "columnName": "eyeMiss",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "walkAck",
+            "columnName": "walkAck",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "walkMiss",
+            "columnName": "walkMiss",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "meditAck",
+            "columnName": "meditAck",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "meditMiss",
+            "columnName": "meditMiss",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "medAck",
+            "columnName": "medAck",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "medMiss",
+            "columnName": "medMiss",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "custAck",
+            "columnName": "custAck",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "custMiss",
+            "columnName": "custMiss",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "medEntries",
+            "columnName": "medEntries",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "custEntries",
+            "columnName": "custEntries",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "mac",
+            "date"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '0b5282616de4b71b8b712119e322b305')"
+    ]
+  }
+}
