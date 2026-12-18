@@ -7,7 +7,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "lint": "eslint index.js src/challenges"
+    "lint": "eslint index.js src/challenges src/account"
   },
   "dependencies": {
     "firebase-admin": "^14.5.0",

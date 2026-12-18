@@ -157,7 +157,6 @@ export default function HomeScreen({ user }: { user: User }) {
     if (notificationsHost) {
       notificationsRoot.current = createRoot(notificationsHost);
     }
-
     const deviceBindingHost = dashboard.querySelector<HTMLElement>('#device-binding-root');
     if (deviceBindingHost) {
       deviceBindingRoot.current = createRoot(deviceBindingHost);

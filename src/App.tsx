@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import AuthScreen from './AuthScreen';
 import { firebaseAuth } from './firebase';
 import HomeScreen from './HomeScreen';
+import AccountDeletionPage from './pages/AccountDeletionPage';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -21,6 +22,10 @@ export default function App() {
     };
   }, []);
 
+  const route = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (route === '/delete-account' || route === '/account') {
+    return <AccountDeletionPage />;
+  }
   if (!authReady) return <div className="auth-loading"><span>FROST</span><i /></div>;
   if (!user) return <AuthScreen />;
   return <HomeScreen user={user} />;

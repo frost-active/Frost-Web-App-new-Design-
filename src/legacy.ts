@@ -233,6 +233,10 @@ const frostMarkup = String.raw`<style id="frost-mobile-fix">
           <button class="btn" id="dExport">Export JSON</button>
           <button class="btn" id="dReset">Reset schedule</button></div>
         <pre id="jsonOut"></pre></div>
+      <div class="card"><h2>Account</h2>
+        <p class="account-delete-lead">Permanently remove your account and its associated data from FROST.</p>
+        <a class="btn account-delete-link" href="/delete-account" target="_blank" rel="noopener noreferrer">Delete account</a>
+      </div>
     </div>
   </section>
 
@@ -495,7 +499,7 @@ function buildPomoLaps(){
   pomoFrom=selStart;
   pomoTo=computePomoTo(pomoFrom, focus, brk, cycles);
 }
-let sel={k:'water',i:0}, grid=true, page=location.pathname==='/challenges'?'challenges':'configure', range='day', connected=false, connectionBusy:null|'connecting'|'disconnecting'=null;
+let sel={k:'water',i:0}, grid=true, page=location.pathname==='/challenges'?'challenges':location.pathname==='/device'?'device':location.pathname==='/stats'?'stats':'configure', range='day', connected=false, connectionBusy:null|'connecting'|'disconnecting'=null;
 let bleClient: FrostBleClient|null=null;
 let deviceMac:string|null=null;
 let boundDeviceMac:string|null=null;
@@ -2342,7 +2346,7 @@ function refreshDirty(){
 }
 function show(p, updateLocation=true){
   page=p;
-  if(updateLocation)history.pushState({},'',p==='challenges'?'/challenges':'/');
+  if(updateLocation)history.pushState({},'',p==='challenges'?'/challenges':p==='device'?'/device':p==='stats'?'/stats':'/');
   document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-current',b.dataset.p===p));
   ['configure','stats','device','challenges'].forEach(x=>{
     const el=document.getElementById('page-'+x);

@@ -589,11 +589,22 @@ exports.onHabitCompletion = onDocumentWritten({ document: 'devices/{mac}/statist
       const participantSnapshot = await participantRef.get();
       if (!participantSnapshot.exists || participantSnapshot.data().status !== 'accepted') continue;
       const checkinRef = challengeDoc.ref.collection('checkins').doc(`${uid}_${day}`);
-      await db.runTransaction(async (transaction) => {
-        const existing = await transaction.get(checkinRef);
+      const shouldRecompute = await db.runTransaction(async (transaction) => {
+        const [accountSnapshot, currentChallenge, currentParticipant, existing] = await Promise.all([
+          transaction.get(db.doc(`users/${uid}`)),
+          transaction.get(challengeDoc.ref),
+          transaction.get(participantRef),
+          transaction.get(checkinRef),
+        ]);
+        if (!accountSnapshot.exists || accountSnapshot.data()?.accountDeletionInProgress
+          || !currentChallenge.exists || currentChallenge.data().status !== 'active'
+          || !currentParticipant.exists || currentParticipant.data().status !== 'accepted') return false;
         if (!existing.exists) transaction.create(checkinRef, { uid, day, completedAt: Date.now() });
+        return true;
       });
-      await recomputeParticipantStandings(challengeDoc.ref, challenge, dateInTimezone(new Date(), challenge.timezone || DEFAULT_TIMEZONE));
+      if (shouldRecompute) {
+        await recomputeParticipantStandings(challengeDoc.ref, challenge, dateInTimezone(new Date(), challenge.timezone || DEFAULT_TIMEZONE));
+      }
     }
   }
 });
