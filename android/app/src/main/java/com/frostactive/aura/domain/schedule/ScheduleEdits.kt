@@ -1,5 +1,7 @@
 package com.frostactive.aura.domain.schedule
 
+import com.frostactive.aura.domain.music.MusicCatalog
+import com.frostactive.aura.domain.music.MusicCategory
 import com.frostactive.aura.domain.model.DateWindow
 import com.frostactive.aura.domain.model.TimeOfDay
 import com.frostactive.aura.domain.model.Weekday
@@ -298,6 +300,22 @@ object ScheduleEdits {
             cycles = (cycles ?: s.pomodoro.cycles).coerceIn(1, 8),
         ),
     )
+
+    /** Device music selection for one audio slot (`cfgGetMusicTracks` / `cfgSetMusicTracks`). */
+    fun musicTracksOf(s: DeviceSchedule, category: MusicCategory): List<Int> = when (category) {
+        MusicCategory.POMODORO -> s.pomodoro.tracks
+        MusicCategory.MEDITATION -> s.audio.meditationTracks
+        MusicCategory.HEALING -> s.healing.tracks
+    }
+
+    fun setMusicTracks(s: DeviceSchedule, category: MusicCategory, ids: List<Int>): DeviceSchedule {
+        val clean = MusicCatalog.normalizeSelection(ids)
+        return when (category) {
+            MusicCategory.POMODORO -> s.copy(pomodoro = s.pomodoro.copy(tracks = clean))
+            MusicCategory.MEDITATION -> s.copy(audio = s.audio.copy(meditationTracks = clean))
+            MusicCategory.HEALING -> s.copy(healing = s.healing.copy(tracks = clean))
+        }
+    }
 
     fun setBottleInterval(s: DeviceSchedule, days: Int): DeviceSchedule = s.copy(bottleClean = s.bottleClean.copy(intervalDays = maxOf(1, days)))
 }

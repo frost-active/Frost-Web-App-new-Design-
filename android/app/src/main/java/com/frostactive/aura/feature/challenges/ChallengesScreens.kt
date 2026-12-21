@@ -142,46 +142,49 @@ fun ChallengeDetailScreen(challengeId: String, onBack: () -> Unit, vm: Challenge
 @Composable
 fun NewChallengeScreen(onBack: () -> Unit, onDone: () -> Unit, vm: NewChallengeViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
+    val d = s.current
     var picker by remember { mutableStateOf<String?>(null) }
 
     s.doneMessage?.let { msg ->
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            EmptyState("Challenge sent", msg, Icons.Filled.EmojiEvents, action = { PrimaryButton("Done", onDone) })
+            EmptyState(if (s.drafts.size == 1) "Challenge sent" else "Challenges sent", msg, Icons.Filled.EmojiEvents, action = { PrimaryButton("Done", onDone) })
         }
         return
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        TopBar("New challenge · ${s.step}/3", { if (s.step > 1) vm.back() else onBack() })
+        TopBar("New challenge · ${s.step}/3", { if (s.submitting) Unit else if (s.step > 1) vm.back() else onBack() })
         LinearProgressIndicator({ s.step / 3f }, Modifier.fillMaxWidth().padding(horizontal = 20.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             s.error?.let { ErrorBanner(it) }
+            s.progress?.let { p -> Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp)); Text(p, style = MaterialTheme.typography.bodyMedium) } }
             when (s.step) {
                 1 -> {
                     Text("Design the habit", style = MaterialTheme.typography.headlineSmall)
-                    FrostField(s.label, { v -> vm.update { it.copy(label = v.take(ChallengeConstants.MAX_LABEL)) } }, "Habit (e.g. Cold shower)", Icons.Filled.Edit, isError = s.habitError != null, supporting = s.habitError ?: "${s.label.length}/${ChallengeConstants.MAX_LABEL}")
-                    FrostField(s.name, { v -> vm.update { it.copy(name = v.take(40)) } }, "Challenge name (optional)", Icons.Filled.EmojiEvents)
+                    DraftRail(s, vm)
+                    FrostField(d.label, { v -> vm.updateDraft { it.copy(label = v.take(ChallengeConstants.MAX_LABEL)) } }, "Habit (e.g. Cold shower)", Icons.Filled.Edit, isError = d.habitError != null, supporting = d.habitError ?: "${d.label.length}/${ChallengeConstants.MAX_LABEL}")
+                    FrostField(d.name, { v -> vm.updateDraft { it.copy(name = v.take(40)) } }, "Challenge name (optional)", Icons.Filled.EmojiEvents)
                     GlassCard {
                         Text("Reminder times", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(8.dp))
                         @OptIn(ExperimentalLayoutApi::class)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            s.times.forEach { t -> InputChip(false, { picker = "t:${t.totalMinutes}" }, { Text(t.format()) }, trailingIcon = if (s.times.size > 1) ({ IconButton({ vm.update { st -> st.copy(times = st.times - t) } }, Modifier.size(18.dp)) { Icon(Icons.Filled.Close, "Remove", Modifier.size(14.dp)) } }) else null) }
-                            if (s.times.size < ChallengeConstants.MAX_CUES) AssistChip({ picker = "add" }, { Text("Add") }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(16.dp)) })
+                            d.times.forEach { t -> InputChip(false, { picker = "t:${t.totalMinutes}" }, { Text(t.format()) }, trailingIcon = if (d.times.size > 1) ({ IconButton({ vm.updateDraft { st -> st.copy(times = st.times - t) } }, Modifier.size(18.dp)) { Icon(Icons.Filled.Close, "Remove", Modifier.size(14.dp)) } }) else null) }
+                            if (d.times.size < ChallengeConstants.MAX_CUES) AssistChip({ picker = "add" }, { Text("Add") }, leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(16.dp)) })
                         }
                         Spacer(Modifier.height(12.dp)); Text("Active days", style = MaterialTheme.typography.titleSmall); Spacer(Modifier.height(8.dp))
-                        WeekdayChips(s.days, { d -> vm.update { st -> val next = if (d in st.days) st.days - d else st.days + d; if (next.isEmpty()) st else st.copy(days = next) } })
-                        Stepper("Stays on display", "${s.displayMin} min", { vm.update { it.copy(displayMin = (it.displayMin - 1).coerceAtLeast(1)) } }, { vm.update { it.copy(displayMin = (it.displayMin + 1).coerceAtMost(60)) } })
+                        WeekdayChips(d.days, { wd -> vm.updateDraft { st -> val next = if (wd in st.days) st.days - wd else st.days + wd; if (next.isEmpty()) st else st.copy(days = next) } })
+                        Stepper("Stays on display", "${d.displayMin} min", { vm.updateDraft { it.copy(displayMin = (it.displayMin - 1).coerceAtLeast(1)) } }, { vm.updateDraft { it.copy(displayMin = (it.displayMin + 1).coerceAtMost(60)) } })
                     }
                     GlassCard {
                         Text("Duration", style = MaterialTheme.typography.titleMedium); Spacer(Modifier.height(8.dp))
-                        SegmentedTabs(ChallengeConstants.DURATION_PRESETS.map { "$it d" }, ChallengeConstants.DURATION_PRESETS.indexOf(s.durationDays), { i -> vm.update { it.copy(durationDays = ChallengeConstants.DURATION_PRESETS[i]) } })
+                        SegmentedTabs(ChallengeConstants.DURATION_PRESETS.map { "$it d" }, ChallengeConstants.DURATION_PRESETS.indexOf(d.durationDays), { i -> vm.updateDraft { it.copy(durationDays = ChallengeConstants.DURATION_PRESETS[i]) } })
                         Spacer(Modifier.height(12.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) { Text("Starts", style = MaterialTheme.typography.titleSmall); Text(s.startDate.ifEmpty { "…" } + (s.endDate?.let { "  →  $it" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = Frost.colors.muted) }
+                            Column(Modifier.weight(1f)) { Text("Starts", style = MaterialTheme.typography.titleSmall); Text(d.startDate.ifEmpty { "…" } + (d.endDate?.let { "  →  $it" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = Frost.colors.muted) }
                             TextButton({ picker = "date" }, enabled = s.schedule != null) { Text("Change") }
                         }
-                        s.scheduleError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                        d.scheduleError(s.schedule)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                     }
                 }
                 2 -> {
@@ -201,24 +204,35 @@ fun NewChallengeScreen(onBack: () -> Unit, onDone: () -> Unit, vm: NewChallengeV
                     }
                     if (s.selected.isNotEmpty()) { SectionTitle("Invited (${s.selected.size}/${ChallengeConstants.MAX_INVITEES})"); s.selected.forEach { Text("• ${it.name.ifBlank { it.email }}", style = MaterialTheme.typography.bodyMedium) } }
                     GlassCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) { Text(if (s.includeMe) "Include me" else "Host only", style = MaterialTheme.typography.titleMedium); Text(if (s.includeMe) "You compete too. Needs your connected, bound device." else "You watch the leaderboard without a device.", style = MaterialTheme.typography.bodySmall, color = Frost.colors.muted) }
-                            Switch(s.includeMe, { v -> vm.update { it.copy(includeMe = v) } })
+                        Text("Your participation", style = MaterialTheme.typography.titleMedium)
+                        Text("Include me: you compete and the challenge syncs to your connected, bound device. Off: you host and watch the leaderboard.", style = MaterialTheme.typography.bodySmall, color = Frost.colors.muted)
+                        s.drafts.forEach { dr ->
+                            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) { Text(dr.title, style = MaterialTheme.typography.titleSmall); Text(if (dr.includeMe) "Include me" else "Host only", style = MaterialTheme.typography.bodySmall, color = Frost.colors.muted) }
+                                Switch(dr.includeMe, { v -> vm.setIncludeMe(dr.id, v) }, enabled = !s.locked && !s.submitting)
+                            }
                         }
-                        if (s.includeMe && !s.deviceReady) Text("Connect your bound Frost device, or switch to Host only.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                        if (s.includesMe && !s.deviceReady) Text("Connect your bound Frost device, or switch every challenge to Host only.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                     }
+                    if (s.drafts.size > 1) Text("Friends you pick are invited to every challenge in this batch.", style = MaterialTheme.typography.bodySmall, color = Frost.colors.muted)
                 }
                 else -> {
                     Text("Review & send", style = MaterialTheme.typography.headlineSmall)
-                    GlassCard {
-                        Text(s.name.ifBlank { s.label }, style = MaterialTheme.typography.titleLarge)
-                        Text("${s.label} · ${s.times.joinToString(" · ") { it.format() }}", style = MaterialTheme.typography.bodyMedium, color = Frost.colors.muted)
-                        Text(s.days.summary(), style = MaterialTheme.typography.bodySmall, color = Frost.colors.muted)
-                        Spacer(Modifier.height(8.dp))
-                        Text("${s.startDate} → ${s.endDate} (${s.durationDays} active days)", style = MaterialTheme.typography.bodyMedium)
-                        Text("Friends: " + s.selected.joinToString { it.name.ifBlank { it.email } }, style = MaterialTheme.typography.bodyMedium)
-                        Text(if (s.includeMe) "You're competing" else "You're hosting only", style = MaterialTheme.typography.bodySmall, color = Frost.colors.muted)
+                    if (s.drafts.size > 1) Text("Reviewing ${s.drafts.size} challenges in this send.", style = MaterialTheme.typography.bodyMedium, color = Frost.colors.muted)
+                    s.drafts.forEach { dr ->
+                        GlassCard(accent = if (dr.id in s.sentIds) Frost.colors.gold else null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(dr.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                                if (dr.id in s.sentIds) StatusPill("Sent", Frost.colors.gold)
+                            }
+                            Text("${dr.label} · ${dr.times.joinToString(" · ") { it.format() }}", style = MaterialTheme.typography.bodyMedium, color = Frost.colors.muted)
+                            Text(dr.days.summary(), style = MaterialTheme.typography.bodySmall, color = Frost.colors.muted)
+                            Spacer(Modifier.height(8.dp))
+                            Text("${dr.startDate} → ${dr.endDate} (${dr.durationDays} active days)", style = MaterialTheme.typography.bodyMedium)
+                            Text(if (dr.includeMe) "You're competing" else "You're hosting only", style = MaterialTheme.typography.bodySmall, color = Frost.colors.muted)
+                        }
                     }
+                    Text("Friends: " + s.selected.joinToString { it.name.ifBlank { it.email } }, style = MaterialTheme.typography.bodyMedium)
                     InfoBanner("Friends are notified and must accept on or before the first reminder. The challenge starts once at least one friend accepts.", icon = Icons.Filled.Info)
                 }
             }
@@ -226,18 +240,47 @@ fun NewChallengeScreen(onBack: () -> Unit, onDone: () -> Unit, vm: NewChallengeV
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             when (s.step) {
                 1 -> PrimaryButton("Next", vm::next, Modifier.fillMaxWidth(), enabled = s.step1Valid)
-                2 -> PrimaryButton("Review", vm::next, Modifier.fillMaxWidth(), enabled = s.step2Valid)
-                else -> PrimaryButton("Send challenge", vm::send, Modifier.fillMaxWidth(), loading = s.submitting, icon = Icons.Filled.Send)
+                2 -> PrimaryButton(if (s.drafts.size == 1) "Review" else "Review ${s.drafts.size} challenges", vm::next, Modifier.fillMaxWidth(), enabled = s.step2Valid)
+                else -> PrimaryButton(if (s.locked) "Retry send" else if (s.drafts.size == 1) "Send challenge" else "Send all ${s.drafts.size} challenges", vm::sendAll, Modifier.fillMaxWidth(), enabled = s.step1Valid && s.step2Valid, loading = s.submitting, icon = Icons.Filled.Send)
             }
         }
     }
 
     picker?.let { p ->
         when {
-            p == "add" -> TimePickerDialog(ScheduleGap(s.times), { picker = null }) { t -> vm.update { it.copy(times = (it.times + t).distinct().sortedBy { x -> x.totalMinutes }.take(ChallengeConstants.MAX_CUES)) } }
+            p == "add" -> TimePickerDialog(ScheduleGap(d.times), { picker = null }) { t -> vm.updateDraft { it.copy(times = (it.times + t).distinct().sortedBy { x -> x.totalMinutes }.take(ChallengeConstants.MAX_CUES)) } }
             p.startsWith("t:") -> { val from = com.frostactive.aura.domain.model.TimeOfDay.ofMinutes(p.removePrefix("t:").toInt())
-                TimePickerDialog(from, { picker = null }) { t -> vm.update { it.copy(times = (it.times.map { x -> if (x == from) t else x }).distinct().sortedBy { x -> x.totalMinutes }) } } }
-            p == "date" -> DatePickerDialogCompat(runCatching { LocalDate.parse(s.startDate) }.getOrNull(), { picker = null }, { d -> vm.update { it.copy(startDate = d.toString()) } }, minDate = s.schedule?.today?.let { runCatching { LocalDate.parse(it) }.getOrNull() })
+                TimePickerDialog(from, { picker = null }) { t -> vm.updateDraft { it.copy(times = (it.times.map { x -> if (x == from) t else x }).distinct().sortedBy { x -> x.totalMinutes }) } } }
+            p == "date" -> DatePickerDialogCompat(runCatching { LocalDate.parse(d.startDate) }.getOrNull(), { picker = null }, { date -> vm.updateDraft { it.copy(startDate = date.toString()) } }, minDate = s.schedule?.today?.let { runCatching { LocalDate.parse(it) }.getOrNull() })
+        }
+    }
+}
+
+/** "Your Challenges" rail (web `ChallengeDraftRail`): pick, add or delete unsent drafts in this batch. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DraftRail(s: NewChallengeState, vm: NewChallengeViewModel) {
+    val editable = !s.locked && !s.submitting
+    GlassCard(contentPadding = PaddingValues(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Your challenges", style = MaterialTheme.typography.titleMedium)
+                Text("${s.drafts.size} ${if (s.drafts.size == 1) "draft" else "drafts"} · sent together to the same friends", style = MaterialTheme.typography.bodySmall, color = Frost.colors.muted)
+            }
+            TextButton(vm::addDraft, enabled = editable) { Icon(Icons.Filled.Add, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text("Add") }
+        }
+        if (s.drafts.size > 1) {
+            Spacer(Modifier.height(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                s.drafts.forEachIndexed { i, dr ->
+                    val incomplete = !dr.valid(s.schedule)
+                    FilterChip(
+                        selected = dr.id == s.current.id, onClick = { vm.selectDraft(dr.id) }, enabled = !s.submitting,
+                        label = { Text("${(i + 1).toString().padStart(2, '0')}  ${dr.title}" + if (incomplete) " · draft" else "", maxLines = 1) },
+                        trailingIcon = if (editable) ({ IconButton({ vm.removeDraft(dr.id) }, Modifier.size(18.dp)) { Icon(Icons.Filled.Close, "Delete ${dr.title} draft", Modifier.size(14.dp)) } }) else null,
+                    )
+                }
+            }
         }
     }
 }

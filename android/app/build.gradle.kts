@@ -15,6 +15,19 @@ if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
+// Published music sheet CSV (web: VITE_MUSIC_SHEET_CSV_URL). Taken from, in order: the MUSIC_SHEET_CSV_URL
+// Gradle property or environment variable, `frost.musicSheetCsvUrl` in local.properties, then the web app's
+// ../.env so both clients share one setting. Empty means the picker shows "not configured".
+val musicSheetCsvUrl: String = run {
+    fun fromProps(f: File, key: String): String? = if (f.exists()) Properties().apply { f.inputStream().use { load(it) } }.getProperty(key) else null
+    listOf(
+        findProperty("MUSIC_SHEET_CSV_URL") as String?,
+        System.getenv("MUSIC_SHEET_CSV_URL"),
+        fromProps(rootProject.file("local.properties"), "frost.musicSheetCsvUrl"),
+        fromProps(rootProject.file("../.env"), "VITE_MUSIC_SHEET_CSV_URL"),
+    ).firstOrNull { !it.isNullOrBlank() } ?: ""
+}.trim().trim('"')
+
 val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -35,6 +48,7 @@ android {
         // BLE UUIDs come from frost.py / ble.ts (no hardware protocol changes).
         buildConfigField("String", "FROST_CHAR_UUID", "\"4af12345-6789-abcd-ef12-3456789abcde\"")
         buildConfigField("String", "FIRMWARE_MANIFEST_URL", "\"https://raw.githubusercontent.com/Jeevuppendra/frost-ota/refs/heads/main/version.json\"")
+        buildConfigField("String", "MUSIC_SHEET_CSV_URL", "\"${musicSheetCsvUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
         buildConfigField("String", "AURA_AI_URL", "\"https://frost-ai-eehc.onrender.com/parse\"")
     }
 

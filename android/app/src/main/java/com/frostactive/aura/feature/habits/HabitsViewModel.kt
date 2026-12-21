@@ -1,5 +1,6 @@
 package com.frostactive.aura.feature.habits
 
+import com.frostactive.aura.domain.music.MusicCategory
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.frostactive.aura.data.ble.ConnectionState
@@ -73,6 +74,7 @@ class HabitsViewModel @Inject constructor(private val hub: AppDataHub, manager: 
     fun setLabel(id: String, l: String) = hub.edit { ScheduleEdits.setLabel(it, id, l) }
     fun setGoal(ml: Int) = hub.edit { ScheduleEdits.setGoal(it, ml) }
     fun setPomodoro(focus: Int? = null, brk: Int? = null, cycles: Int? = null) = hub.edit { ScheduleEdits.setPomodoro(it, focus, brk, cycles) }
+    fun setMusicTracks(c: MusicCategory, ids: List<Int>) = hub.edit { ScheduleEdits.setMusicTracks(it, c, ids) }
     fun setBottleInterval(d: Int) = hub.edit { ScheduleEdits.setBottleInterval(it, d) }
     fun setOneOff(id: String, oneOff: Boolean) = hub.edit { ScheduleEdits.setCustomOneOff(it, id, oneOff, LocalDate.now()) }
     fun setCustomDate(id: String, d: LocalDate) = hub.edit { ScheduleEdits.setCustomDate(it, id, d) }

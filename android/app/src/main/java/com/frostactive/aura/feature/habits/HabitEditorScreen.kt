@@ -15,6 +15,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.frostactive.aura.domain.habit.HabitKind
 import com.frostactive.aura.domain.model.TimeOfDay
+import com.frostactive.aura.domain.music.MusicCategory
 import com.frostactive.aura.domain.schedule.CustomType
 import com.frostactive.aura.domain.schedule.ScheduleEdits
 import com.frostactive.aura.feature.auth.FrostField
@@ -115,6 +116,11 @@ fun HabitEditorScreen(habitId: String, onBack: () -> Unit, vm: HabitsViewModel =
                 else -> Unit
             }
 
+            // ----- device music (web: MusicCatalogField in HabitEditor)
+            musicCategoryOf(kind)?.let { cat ->
+                MusicLibraryCard(cat, ScheduleEdits.musicTracksOf(sched, cat), { vm.setMusicTracks(cat, it) }, enabled = !locked)
+            }
+
             // ----- how long on screen
             GlassCard {
                 val dur = ScheduleEdits.durationMinutesOf(sched, habit.id)
@@ -149,3 +155,10 @@ fun HabitEditorScreen(habitId: String, onBack: () -> Unit, vm: HabitsViewModel =
 @Composable
 private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
     this.then(Modifier.clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onClick))
+
+private fun musicCategoryOf(kind: HabitKind): MusicCategory? = when (kind) {
+    HabitKind.POMODORO -> MusicCategory.POMODORO
+    HabitKind.MEDITATION -> MusicCategory.MEDITATION
+    HabitKind.HEALING -> MusicCategory.HEALING
+    else -> null
+}

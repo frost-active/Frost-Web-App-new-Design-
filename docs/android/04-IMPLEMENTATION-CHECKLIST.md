@@ -44,8 +44,8 @@ Legend: ✅ done & verified here (compiles, JVM-tested or built) · 🟡 impleme
 
 ## Known gaps vs. the web app (deliberately deferred)
 - ⬜ Aura AI habit assistant (`POST frost-ai-eehc.onrender.com/parse`)
-- ⬜ Music library picker for Pomodoro / Meditation / Healing (published CSV)
-- ⬜ Batch challenge drafts (web sends several at once; Android sends one)
+- ✅ Music library picker for Pomodoro / Meditation / Healing (published CSV; set `MUSIC_SHEET_CSV_URL`, `frost.musicSheetCsvUrl` in local.properties, or `VITE_MUSIC_SHEET_CSV_URL` in ../.env)
+- ✅ Batch challenge drafts (several drafts sent together to the same friends, one combined device write)
 - ⬜ Planned-slot adherence from `configHistory` (Android uses device ack/miss counters)
 - ⬜ Closed-app push for challenges (needs FCM + a new Cloud Function — a backend change)
 - ⬜ Instrumented (on-device) UI tests
