@@ -22,6 +22,8 @@ import com.frostactive.aura.data.repo.SyncUiState
 import com.frostactive.aura.data.model.SyncResult
 import com.frostactive.aura.domain.habit.Habit
 import com.frostactive.aura.domain.habit.HabitKind
+import com.frostactive.aura.feature.assistant.AuraFab
+import com.frostactive.aura.feature.assistant.AuraSheet
 import com.frostactive.aura.feature.common.summary
 import com.frostactive.aura.ui.components.*
 import com.frostactive.aura.ui.theme.*
@@ -32,6 +34,7 @@ fun HabitsScreen(onEdit: (String) -> Unit, onConnect: () -> Unit, snackbar: Snac
     val s by vm.state.collectAsStateWithLifecycle()
     var adding by remember { mutableStateOf(false) }
     var confirmUndo by remember { mutableStateOf(false) }
+    var auraOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(s.sync) {
         when (val r = s.sync) {
@@ -66,8 +69,15 @@ fun HabitsScreen(onEdit: (String) -> Unit, onConnect: () -> Unit, snackbar: Snac
             items(s.habits, key = { it.id }) { h -> HabitListItem(h, onClick = { onEdit(h.id) }, onToggle = { vm.setEnabled(h.id, it) }) }
         }
 
+        // Aura assistant button — sits above the sync bar while that is showing
+        val syncBarShown = s.dirty || s.sync is SyncUiState.Running
+        AuraFab(
+            onClick = { auraOpen = true },
+            modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 20.dp, bottom = if (syncBarShown) 116.dp else 20.dp),
+        )
+
         // sticky sync bar
-        if (s.dirty || s.sync is SyncUiState.Running) Surface(
+        if (syncBarShown) Surface(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(16.dp), shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surface, tonalElevation = 6.dp, shadowElevation = 12.dp,
         ) {
@@ -85,6 +95,8 @@ fun HabitsScreen(onEdit: (String) -> Unit, onConnect: () -> Unit, snackbar: Snac
             }
         }
     }
+
+    if (auraOpen) AuraSheet(onDismiss = { auraOpen = false })
 
     if (confirmUndo) ConfirmDialog("Discard changes?", "Your unsynced edits will be replaced by the last synced schedule.", "Discard", vm::undo, { confirmUndo = false }, destructive = true)
 

@@ -43,7 +43,7 @@ Legend: ✅ done & verified here (compiles, JVM-tested or built) · 🟡 impleme
 - ⬜ App Check (Play Integrity), Crashlytics
 
 ## Known gaps vs. the web app (deliberately deferred)
-- ⬜ Aura AI habit assistant (`POST frost-ai-eehc.onrender.com/parse`)
+- ✅ Aura AI habit assistant (`POST frost-ai-eehc.onrender.com/parse`; ✦ button on Your day, port of `aiHabitConfig.ts`)
 - ✅ Music library picker for Pomodoro / Meditation / Healing (published CSV; set `MUSIC_SHEET_CSV_URL`, `frost.musicSheetCsvUrl` in local.properties, or `VITE_MUSIC_SHEET_CSV_URL` in ../.env)
 - ✅ Batch challenge drafts (several drafts sent together to the same friends, one combined device write)
 - ⬜ Planned-slot adherence from `configHistory` (Android uses device ack/miss counters)

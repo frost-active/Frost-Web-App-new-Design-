@@ -20,7 +20,7 @@ Nothing in Firestore rules, indexes or Cloud Functions is changed by this app.
 
 ## Run the checks
 ```bash
-./gradlew :app:testDebugUnitTest      # 49 JVM tests: device JSON, parsers, BLE protocol, challenges, edits
+./gradlew :app:testDebugUnitTest      # 73 JVM tests: device JSON, parsers, BLE protocol, challenges, edits, Aura assistant
 ./gradlew :app:assembleDebug          # debug APK
 ./gradlew :app:bundleRelease          # Play Store bundle (.aab)
 ```
@@ -40,6 +40,9 @@ Nothing in Firestore rules, indexes or Cloud Functions is changed by this app.
 
 ## Architecture in one minute
 `ui/` (theme + components + nav) → `feature/*` (Compose screens + ViewModels) → `data/repo/AppDataHub` (single source of truth) → `data/ble`, `data/firebase`, `data/local` → `domain/` (pure Kotlin, unit-tested: schema-6 JSON builder, saved-config parser, stats maths, challenge rules, FROST protocol session).
+
+## Aura assistant
+The ✦ button on *Your day* opens Aura, the same AI schedule assistant as the web app. It posts the sentence plus the current device JSON to `BuildConfig.AURA_AI_URL` (the web's `frost-ai-eehc.onrender.com/parse`), and `domain/assistant/AuraScheduler.kt` is a line-by-line port of `aiHabitConfig.ts` (follow-up questions, requested days and streaks, Take Pill template cleanup). Answers land in the draft only, like the web; the user reviews and taps **Sync**.
 
 ## Protocol parity notes
 * No hardware commands were invented. Everything comes from `frost.py` plus the three the web app also uses: `DND:ON|OFF`, `BIND:OK`, `SET:GOAL <ml>`.
