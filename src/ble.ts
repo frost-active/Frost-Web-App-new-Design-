@@ -1,14 +1,29 @@
+import { DEVICE_MESSAGES, DeviceReplyError } from './deviceMessages';
+
 export const DEFAULT_DEVICE_NAME = 'ESP32_RTC';
 export const DEVICE_NAME_PREFIXES = ['FROST', 'ESP32_RTC'] as const;
 // This is the characteristic UUID used by the ESP32 firmware.
 export const CHAR_UUID = '4af12345-6789-abcd-ef12-3456789abcde';
 // The Python client discovers the service implicitly. Web Bluetooth needs its
 // actual service UUID explicitly to grant access to the characteristic.
-export const SERVICE_UUID = (import.meta.env.VITE_FROST_SERVICE_UUID || '').trim().toLowerCase();
+export const SERVICE_UUID = (import.meta.env?.VITE_FROST_SERVICE_UUID || '').trim().toLowerCase();
 
 export const JSON_CHUNK_SIZE = 40;
 export const WRITE_DELAY_MS = 80;
 export const STATUS_DELAY_MS = 150;
+
+/** How long pairing may take: the system may show a request the user has to accept. */
+export const PAIRING_TIMEOUT_MS = 45000;
+const PAIRING_POLL_MS = 500;
+const PAIRING_RESEND_MS = 4000;
+/** Aura applies a new configuration in the background and may wait up to 10 s for its main loop. */
+export const APPLY_TIMEOUT_MS = 15000;
+const APPLY_POLL_MS = 250;
+const BUSY_RETRIES = 3;
+const BUSY_RETRY_MS = 400;
+
+const NOT_ENCRYPTED = 'ERROR:NOT_ENCRYPTED';
+const LINK_ENCRYPTED = 'OK:ENCRYPTED';
 
 export const CMD_JSON_BEGIN = 'JSON_BEGIN';
 export const CMD_JSON_CHUNK_PREFIX = 'JSON_CHUNK:';
@@ -68,6 +83,9 @@ function bytesText(value: DataView): string {
 export class FrostBleClient {
   private characteristic: BluetoothCharacteristic | null = null;
   private server: BluetoothRemoteGATTServer | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
+  /** Called when Aura asks to be paired, so the app can tell the user what is happening. */
+  onPairing: (() => void) | null = null;
 
   constructor(private readonly device: BluetoothDevice) {}
 
@@ -80,7 +98,7 @@ export class FrostBleClient {
   }
 
   async connect(): Promise<void> {
-    if (!this.device.gatt) throw new Error('This browser does not support GATT connections.');
+    if (!this.device.gatt) throw new Error("This browser can't connect to Aura. Use Chrome or Edge.");
     this.server = await this.device.gatt.connect();
     try {
       const services = await this.server.getPrimaryServices();
@@ -92,13 +110,15 @@ export class FrostBleClient {
           break;
         }
       }
-    } catch {
+    } catch (error) {
+      console.error('The FROST GATT service could not be read. Check VITE_FROST_SERVICE_UUID.', error);
       await this.disconnect();
-      throw new Error('FROST connected, but the browser cannot access its GATT services. Configure VITE_FROST_SERVICE_UUID.');
+      throw new Error("Aura was found, but the connection couldn't be completed. Try again.");
     }
     if (!this.characteristic) {
+      console.error(`Characteristic ${CHAR_UUID} was not found on ${this.name}. Check the firmware UUID.`);
       await this.disconnect();
-      throw new Error(`Connected to ${this.name}, but characteristic ${CHAR_UUID} was not found. Verify the firmware UUID.`);
+      throw new Error("This device doesn't look like a FROST Aura. Choose your Aura from the list.");
     }
   }
 
@@ -111,37 +131,86 @@ export class FrostBleClient {
     this.server = null;
   }
 
-  async sendCommand(command: string): Promise<void> {
-    if (!this.isConnected || !this.characteristic) throw new Error('BLE device is not connected.');
+  /** Runs one device exchange at a time: Aura has a single reply slot, so two overlapping commands would read each other's reply. */
+  private exclusive<T>(exchange: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(exchange);
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
+  private async write(command: string): Promise<void> {
+    if (!this.isConnected || !this.characteristic) throw new Error(DEVICE_MESSAGES.notConnected);
     await this.characteristic.writeValueWithoutResponse(textBytes(command));
     await sleep(WRITE_DELAY_MS);
   }
 
-  async readStatus(): Promise<string> {
-    if (!this.isConnected || !this.characteristic) throw new Error('BLE device is not connected.');
+  private async read(): Promise<string> {
+    if (!this.isConnected || !this.characteristic) throw new Error(DEVICE_MESSAGES.notConnected);
     await sleep(STATUS_DELAY_MS);
     return bytesText(await this.characteristic.readValue());
   }
 
+  /**
+   * Sends a command and reads its reply. Aura refuses a command that changes something until the link is paired
+   * (encrypted); it then asks the phone or computer to pair, so wait for that and send the refused command again.
+   */
+  private async ask(command: string): Promise<string> {
+    await this.write(command);
+    let status = await this.read();
+    if (status === NOT_ENCRYPTED) status = await this.pairAndResend(command);
+    for (let attempt = 0; attempt < BUSY_RETRIES && status === 'ERROR:BUSY'; attempt += 1) {
+      await sleep(BUSY_RETRY_MS);
+      await this.write(command);
+      status = await this.read();
+    }
+    return status;
+  }
+
+  /** Resending is safe: Aura did not run the refused command, and each resend asks for pairing again. */
+  private async pairAndResend(command: string): Promise<string> {
+    this.onPairing?.();
+    const deadline = Date.now() + PAIRING_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      const resendAt = Date.now() + PAIRING_RESEND_MS;
+      while (Date.now() < resendAt) {
+        await sleep(PAIRING_POLL_MS);
+        try {
+          if (await this.read() === LINK_ENCRYPTED) break;
+        } catch (error) {
+          if (!this.isConnected) throw error;   // a read may fail while the system is pairing; a lost link is final
+        }
+      }
+      try {
+        await this.write(command);
+        const status = await this.read();
+        if (status !== NOT_ENCRYPTED && status !== LINK_ENCRYPTED) return status;
+      } catch (error) {
+        if (!this.isConnected) throw error;
+      }
+    }
+    throw new DeviceReplyError(NOT_ENCRYPTED);
+  }
+
+  async readStatus(): Promise<string> {
+    return this.exclusive(() => this.read());
+  }
+
   async sendAndRead(command: string): Promise<string> {
-    await this.sendCommand(command);
-    return this.readStatus();
+    return this.exclusive(() => this.ask(command));
   }
 
   async syncCurrentTime(now: Date = new Date()): Promise<string> {
     const pad = (value: number) => String(value).padStart(2, '0');
     const command = `SET ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
     const status = await this.sendAndRead(command);
-    if (status.startsWith('ERROR:')) {
-      throw new Error(status === 'ERROR:SET time failed' ? 'SET time failed' : status);
-    }
+    if (status.startsWith('ERROR:')) throw new DeviceReplyError(status);
     return status;
   }
 
   async readMacAddress(): Promise<string> {
     const status = await this.sendAndRead(CMD_DEVICE_MAC_GET);
     const prefix = 'DEVICE_MAC:';
-    if (!status.startsWith(prefix)) throw new Error(`Unexpected MAC response: ${status}`);
+    if (!status.startsWith(prefix)) throw new DeviceReplyError(status, "Aura didn't share its details. Disconnect and connect again.");
     return status.slice(prefix.length).trim();
   }
 
@@ -150,25 +219,34 @@ export class FrostBleClient {
   }
 
   async sendJsonConfiguration(configuration: unknown): Promise<string> {
-    const json = JSON.stringify(configuration);
-    await this.sendCommand(CMD_JSON_BEGIN);
-    const beginStatus = await this.readStatus();
-    if (beginStatus !== 'OK:JSON_BEGIN' && beginStatus !== 'OK') {
-      throw new Error(`Unexpected JSON_BEGIN response: ${beginStatus}`);
+    return this.exclusive(async () => {
+      const json = JSON.stringify(configuration);
+      const beginStatus = await this.ask(CMD_JSON_BEGIN);
+      if (beginStatus !== 'OK:JSON_BEGIN' && beginStatus !== 'OK') throw new DeviceReplyError(beginStatus);
+      for (let start = 0; start < json.length; start += JSON_CHUNK_SIZE) {
+        await this.write(`${CMD_JSON_CHUNK_PREFIX}${json.slice(start, start + JSON_CHUNK_SIZE)}`);
+      }
+      await this.write(CMD_JSON_END);
+      return this.waitUntilApplied();
+    });
+  }
+
+  /** Newer firmware first answers OK:JSON_QUEUED and reports the result once the configuration is really in use. */
+  private async waitUntilApplied(): Promise<string> {
+    const deadline = Date.now() + APPLY_TIMEOUT_MS;
+    for (;;) {
+      const status = await this.read();
+      if (status === 'OK:JSON_APPLIED') return status;
+      if (status.startsWith('ERROR:')) throw new DeviceReplyError(status);
+      if (Date.now() >= deadline) throw new DeviceReplyError(status, DEVICE_MESSAGES.noAnswer);
+      await sleep(APPLY_POLL_MS);
     }
-    for (let start = 0; start < json.length; start += JSON_CHUNK_SIZE) {
-      await this.sendCommand(`${CMD_JSON_CHUNK_PREFIX}${json.slice(start, start + JSON_CHUNK_SIZE)}`);
-    }
-    await this.sendCommand(CMD_JSON_END);
-    const finalStatus = await this.readStatus();
-    if (finalStatus !== 'OK:JSON_APPLIED') throw new Error(`JSON upload failed: ${finalStatus}`);
-    return finalStatus;
   }
 }
 
 export async function requestFrostDevice(): Promise<FrostBleClient> {
   const bluetooth = (navigator as BluetoothNavigator).bluetooth;
-  if (!bluetooth) throw new Error('Web Bluetooth is unavailable. Use Chrome or Edge over HTTPS or localhost.');
+  if (!bluetooth) throw new Error("This browser can't connect to Aura. Use Chrome or Edge on a computer or Android phone.");
   const device = await bluetooth.requestDevice({
     filters: DEVICE_NAME_PREFIXES.map((namePrefix) => ({ namePrefix })),
     ...(SERVICE_UUID ? { optionalServices: [SERVICE_UUID] } : {}),

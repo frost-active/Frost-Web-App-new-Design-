@@ -35,6 +35,13 @@ Web Bluetooth is available in Chrome or Edge on `localhost` or HTTPS. The browse
 
 Before connecting, copy `.env.example` to `.env` and set `VITE_FROST_SERVICE_UUID` to the parent GATT service UUID from the ESP32 firmware. Do not set it to `4af12345-6789-abcd-ef12-3456789abcde`; that is the characteristic UUID.
 
+## First use, pairing and messages
+
+- The first-use guide (`src/components/FirstUseGuide.tsx`) opens for an account that has never synced a schedule. The address `/start` always opens it, so that is the address to print as the QR code on the manual and the sticker.
+- Firmware with Bluetooth pairing answers `ERROR:NOT_ENCRYPTED` to any command that changes something until the phone or computer is paired. `src/ble.ts` waits for pairing and sends the command again. There is no code to type.
+- Newer firmware answers `OK:JSON_QUEUED` first and `OK:JSON_APPLIED` once a schedule is in use; the app reports success only after the second reply.
+- Everything the app says about the device is in `src/deviceMessages.ts`, in plain words. Never show a raw device reply.
+
 ## Device Music Library
 
 Pomodoro, Meditation, and Healing read selectable music tracks from a published Google Sheets CSV. The sheet must have a header row with `music` and `music_id` columns; `music_id` values are written as numbers into the corresponding `audio.*.tracks` array in the device JSON.

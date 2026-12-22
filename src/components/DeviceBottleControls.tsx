@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { userMessage } from '../deviceMessages';
 import { subscribeDeviceBottleStatus, type DeviceBottleStatus } from '../DeviceBottleSync';
 
 export type BottleControlAction =
@@ -9,10 +10,11 @@ type Props = {
   isDeviceConnected: boolean;
   uid: string;
   macAddress: string | null;
-  onAction: (action: BottleControlAction) => Promise<void>;
+  onAction: (action: BottleControlAction, onStep?: (text: string) => void) => Promise<void>;
+  onCancel: () => void;
 };
 
-export default function DeviceBottleControls({ isDeviceConnected, uid, macAddress, onAction }: Props) {
+export default function DeviceBottleControls({ isDeviceConnected, uid, macAddress, onAction, onCancel }: Props) {
   const subscriptionKey = `${uid}:${macAddress ?? ''}`;
   const [subscription, setSubscription] = useState<{
     key: string;
@@ -26,6 +28,8 @@ export default function DeviceBottleControls({ isDeviceConnected, uid, macAddres
     error: '',
   });
   const [busy, setBusy] = useState(false);
+  /** the bottle setup step Aura is waiting for; empty when no setup is running */
+  const [step, setStep] = useState('');
   const status = subscription.key === subscriptionKey
     ? subscription.status
     : { calibrated: false, learningEnabled: false };
@@ -48,21 +52,24 @@ export default function DeviceBottleControls({ isDeviceConnected, uid, macAddres
 
   const runAction = async (action: BottleControlAction) => {
     setBusy(true);
+    setStep(action.type === 'calibrate' ? 'Getting ready…' : '');
+    setSubscription((current) => ({ ...current, error: '' }));
     try {
-      await onAction(action);
+      await onAction(action, setStep);
     } catch (cause) {
       setSubscription((current) => current.key === subscriptionKey
-        ? { ...current, error: cause instanceof Error ? cause.message : 'The bottle command failed.' }
+        ? { ...current, error: userMessage(cause, "Bottle setup didn't finish. Try again.") }
         : current);
     } finally {
       setBusy(false);
+      setStep('');
     }
   };
 
   return (
     <article className="card device-bottle-controls">
       <h2>Bottle Controls</h2>
-      <p className="device-bottle-controls-lead">Manage bottle calibration and water consumption learning for the connected device.</p>
+      <p className="device-bottle-controls-lead">Add your bottle so Aura can measure how much you drink.</p>
       <div className="device-bottle-controls-status" aria-live="polite">
         {loading ? 'Loading saved bottle status…' : status.calibrated ? <>Bottle: <strong>IN USE</strong></> : 'No calibrated bottle'}
         {status.calibrated && <span className={`pill${status.learningEnabled ? ' ok' : ''}`}>Learning {status.learningEnabled ? 'On' : 'Off'}</span>}
@@ -89,6 +96,10 @@ export default function DeviceBottleControls({ isDeviceConnected, uid, macAddres
           </button>
         )}
       </div>
+      {step && <div className="device-bottle-step">
+        <p role="status" aria-live="polite">{step}</p>
+        <button className="btn sm" type="button" onClick={onCancel}>Cancel setup</button>
+      </div>}
       {error && <p className="device-bottle-controls-error" role="alert">{error}</p>}
       <p className="device-bottle-controls-help">{isDeviceConnected
         ? status.calibrated
