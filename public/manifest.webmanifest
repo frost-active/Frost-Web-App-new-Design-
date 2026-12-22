@@ -1,0 +1,11 @@
+{
+  "name": "FROST Aura",
+  "short_name": "FROST Aura",
+  "description": "Set up FROST Aura and the habits it reminds you of.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#041828",
+  "theme_color": "#041828",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

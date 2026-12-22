@@ -1,5 +1,7 @@
 ﻿// @ts-nocheck
 import { CHAR_UUID, FrostBleClient, requestFrostDevice } from './ble';
+import { DEVICE_MESSAGES, DeviceReplyError, userMessage } from './deviceMessages';
+import { readAttention, runBottleSetup, runSoundsUpload, soundsSavedMessage } from './DeviceTasks';
 import { subscribeStoredFirmwareInfo, syncFirmwareInfoToFirestore, type DeviceFirmwareInfo } from './DeviceFirmwareSync';
 import { defaultConfig } from './config/defaultConfig';
 import { reminderDefinitions } from './reminders';
@@ -146,6 +148,7 @@ const frostMarkup = String.raw`<style id="frost-mobile-fix">
       </div>
     </div>
   </header>
+  <div class="aura-attention" id="auraAttention" role="alert" hidden></div>
 
   <!-- ============ CONFIGURE ============ -->
   <section id="page-configure">
@@ -215,6 +218,7 @@ const frostMarkup = String.raw`<style id="frost-mobile-fix">
         </div>
       </div>
       <div id="device-bottle-controls-root"></div>
+      <div id="device-sounds-root"></div>
       <div class="card"><h2>Rename device</h2>
         <div class="drow"><div class="t"><p>Device name</p><small>Use a friendly name for this Aura.</small></div>
           <div class="device-name-actions">
@@ -756,7 +760,7 @@ const inDnd=h=>{const[a,b]=DND;return a<b?(h>=a&&h<b):(h>=a||h<b);};
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function snapshot(){return CATS.map(c=>({k:c.k,on:c.on,dur:c.dur,times:[...c.times]}));}
-function toast(m){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._x);t._x=setTimeout(()=>t.classList.remove('show'),2200);}
+function toast(m,ms=0){const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._x);t._x=setTimeout(()=>t.classList.remove('show'),ms||Math.min(8000,Math.max(2200,String(m).length*55)));}
 
 /* ================= CONFIGURE (clock) ================= */
 function arcPath(r,h0,h1,cx=CXc,cy=CYc){
@@ -1663,11 +1667,11 @@ function renderStats(){ringChart();kpis();digest();renderAckPanel();}
 
 async function syncStatistics(mode:'today'|'history'='today'){
   const status=document.getElementById('statsSyncStatus'), button=document.getElementById('statsSync') as HTMLButtonElement|null;
-  if(!bleClient?.isConnected||!deviceMac){toast('Connect a FROST Aura device first');return;}
+  if(!bleClient?.isConnected||!deviceMac){toast('Connect your FROST Aura first.');return;}
   if(button){button.disabled=true;button.classList.add('is-syncing');button.setAttribute('aria-busy','true');}
   if(status)status.textContent='Syncing…';
   try{setStoredStatistics(await syncDeviceStatistics(bleClient,deviceMac,mode,authenticatedUser?.uid),true);if(status)status.textContent='Synced from device';}
-  catch(error){if(status)status.textContent='Sync failed';toast(error instanceof Error?error.message:'Statistics sync failed');}
+  catch(error){if(status)status.textContent='Sync failed';toast(userMessage(error,"Aura's history couldn't be read. Try again."));}
   finally{if(button){button.disabled=false;button.classList.remove('is-syncing');button.setAttribute('aria-busy','false');}}
 }
 
@@ -2039,11 +2043,11 @@ async function syncScheduleToDevice(){
       restoreSyncedConfiguration(cloudConfig,stableStringify(cloudConfig));
       cfgDayLocal={...cfgDayFrom(cloudConfig,cfgLastSyncedAt),source:null};   // a new sync restarts every habit's counter at Day 1
       refreshDirty();
-      toast('Schedule synced to Aura');
+      toast(DEVICE_MESSAGES.habitsUpdated);
     }
   }catch(error){
     cfgSyncFailed=true;
-    toast(error instanceof Error?error.message:'Configuration upload failed');
+    toast(userMessage(error,"Your habits couldn't be sent to Aura. Try again."));
   }finally{
     setSyncButtonsBusy(false);
     notifyConfigure();
@@ -2112,7 +2116,7 @@ async function saveDeviceRename(){
     if(!ownershipCheck.allowed){toast(ownershipCheck.message);return;}
     if(!bleClient?.isConnected)throw new Error('The device disconnected before the rename could be sent.');
     const status=await bleClient.sendAndRead(`DEVICE:NAME:SET:${name}`);
-    if(status.startsWith('ERROR:'))throw new Error(status);
+    if(status.startsWith('ERROR:'))throw new DeviceReplyError(status,"Aura couldn't save that name. Use up to 24 plain letters or numbers.");
     storedDeviceName=name;
     const saved=await saveDeviceName(authenticatedUser.uid,deviceMac,name);
     renderDeviceName();
@@ -2120,7 +2124,7 @@ async function saveDeviceRename(){
     setRenameEditing(false);
     toast(`Device renamed to ${name}`);
   }catch(error){
-    toast(error instanceof Error?error.message:'Device rename failed');
+    toast(userMessage(error,"Aura couldn't be renamed. Try again."));
   }finally{
     renameBusy=false;
     renderDeviceName();
@@ -2142,6 +2146,13 @@ document.getElementById('firmwareNoticeHelp').addEventListener('click',()=>{
   setFirmwareNoticeOpen(false);
   show('device');
 });
+/* A banner rather than a toast: it stays until Aura is disconnected or the problem is gone at the next connect. */
+function showAttention(message:string|null){
+  const banner=document.getElementById('auraAttention');
+  if(!banner)return;
+  banner.textContent=message||'';
+  banner.hidden=!message;
+}
 async function toggleDeviceConnection(){
   if(connectionBusy)return;
   connectionBusy=bleClient?.isConnected?'disconnecting':'connecting';
@@ -2151,6 +2162,7 @@ async function toggleDeviceConnection(){
       await bleClient.disconnect();
       // Preserve deviceMac so Statistics continue to load from the database for the bound device.
       bleClient=null; connected=false; liveConfigSynced=false;
+      showAttention(null);
       setRenameEditing(false);
       showDeviceMac();
       window.dispatchEvent(new CustomEvent('frost-device-disconnected'));
@@ -2162,45 +2174,57 @@ async function toggleDeviceConnection(){
       bleClient['device']?.addEventListener('gattserverdisconnected',()=>{
         // Preserve deviceMac for continued DB statistics after unexpected disconnect.
         bleClient=null; connected=false; liveConfigSynced=false;
+        showAttention(null);
         setRenameEditing(false);
         showDeviceMac();
         window.dispatchEvent(new CustomEvent('frost-device-disconnected'));
-        setChip(); renderDevice(); toast('Device disconnected');
+        setChip(); renderDevice(); toast('Aura disconnected');
       });
       showDeviceMac();
-      setChip(); renderDevice(); toast(`Connected to ${bleClient.name}`);
+      setChip(); renderDevice();
+      const client=bleClient;
+      client.onPairing=()=>toast(DEVICE_MESSAGES.pairing,8000);
       try{
-        const mac=await bleClient.readMacAddress();
+        const mac=await client.readMacAddress();
         deviceMac=mac;
         showDeviceMac(mac);
         window.dispatchEvent(new CustomEvent('frost-device-mac',{detail:{macAddress:mac}}));
+        // Setting the clock is the first change the app makes, so this is where a new phone or computer gets paired.
+        let note=DEVICE_MESSAGES.connected;
         try{
-          await bleClient.syncCurrentTime();
-          toast('Device time synchronized');
+          await client.syncCurrentTime();
         }catch(timeError){
-          toast(timeError instanceof Error?timeError.message:'Device time could not be synchronized');
+          console.error('The time could not be set on Aura.',timeError);
+          note=userMessage(timeError,"Aura's clock couldn't be set. Reconnect to try again.");
         }
+        toast(note);
+        try{
+          const attention=await readAttention(client);
+          showAttention(attention);
+        }catch(error){console.error("Aura's problem list could not be read.",error);}
         if(authenticatedUser?.uid){
-          const firmwareInfo=await syncFirmwareInfoToFirestore(authenticatedUser.uid,mac,bleClient);
+          const firmwareInfo=await syncFirmwareInfoToFirestore(authenticatedUser.uid,mac,client);
           renderFirmwareStatus(firmwareInfo);
-          if(firmwareInfo.firmware_update_available)toast('Firmware update available');
         }
       }catch(error){
         showDeviceMac(deviceMac||'Unavailable');
-        toast(error instanceof Error?error.message:'MAC address could not be read');
+        toast(userMessage(error,"Aura didn't share its details. Disconnect and connect again."));
       }
     }
   }catch(error){
     bleClient=null; connected=false; liveConfigSynced=false;
     showDeviceMac();
     setChip(); renderDevice();
-    toast(error instanceof Error?error.message:'BLE connection failed');
+    if(!(error instanceof Error&&error.name==='NotFoundError'))   // closing the browser's device list is not a failure
+      toast(userMessage(error,"Couldn't connect to Aura. Keep it close and switched on, then try again."));
   }finally{
     connectionBusy=false;
     setChip(); renderDevice();
   }
 }
 document.getElementById('chip').addEventListener('click',()=>void toggleDeviceConnection());
+window.addEventListener('frost-connect-request',()=>{ if(isCurrentMount()&&!bleClient?.isConnected)void toggleDeviceConnection(); });
+window.addEventListener('frost-sync-request',()=>{ if(isCurrentMount())void syncScheduleToDevice(); });
 document.getElementById('dRenameEdit').addEventListener('click',()=>{
   if(!bleClient?.isConnected){
     setDeviceRenameNotice('Connect your FROST Aura to edit its name. You can still view its saved name while it is disconnected.');
@@ -2240,7 +2264,7 @@ document.getElementById('dReset').addEventListener('click',()=>{location.reload(
 window.addEventListener('frost-device-bound',()=>{
   firmwareInfoUnsubscribe();
   if(authenticatedUser?.uid)firmwareInfoUnsubscribe=subscribeStoredFirmwareInfo(authenticatedUser.uid,null,renderFirmwareStatus);
-  void runQuickCommand('BIND:OK','Device binding confirmed on Aura');
+  void runQuickCommand('BIND:OK','Aura is linked to your account');
 });
 window.addEventListener('frost:toast',event=>{
   const detail=(event as CustomEvent<{message?:string}>).detail;
@@ -2249,34 +2273,59 @@ window.addEventListener('frost:toast',event=>{
 
 /* ================= quick actions ================= */
 async function runQuickCommand(command, successMessage){
-  if(!bleClient?.isConnected){toast('Connect a FROST Aura device first');return;}
+  if(!bleClient?.isConnected){toast(DEVICE_MESSAGES.notConnected);return;}
   try{
     const status=await bleClient.sendAndRead(command);
-    if(status.startsWith('ERROR:')) throw new Error(status);
-    toast(successMessage||status);
-  }catch(error){toast(error instanceof Error?error.message:'Device command failed');}
+    if(status.startsWith('ERROR:')) throw new DeviceReplyError(status);
+    toast(successMessage||'Done');
+  }catch(error){toast(userMessage(error,"Aura couldn't do that. Try again."));}
 }
 window.addEventListener('frost-bottle-action',event=>{
   const detail=event.detail;
   void (async()=>{
-    if(!bleClient?.isConnected)throw new Error('Connect a FROST Aura device first');
+    if(!bleClient?.isConnected)throw new Error('Connect your FROST Aura first.');
     if(!deviceMac||!authenticatedUser?.uid)throw new Error('Connect and bind your FROST Aura to your account first');
     const ownershipCheck=await ensureDeviceBindingMatchesUser(deviceMac,authenticatedUser.uid);
     if(!ownershipCheck.allowed)throw new Error(ownershipCheck.message);
 
-    const isCalibration=detail.type==='calibrate';
-    const enabled=isCalibration||Boolean(detail.enabled);
+    if(detail.type==='calibrate'){
+      await runBottleSetup(bleClient,text=>detail.onStep?.(text));
+      // Aura has the bottle now, whether or not the account can be reached.
+      toast(DEVICE_MESSAGES.bottleSaved);
+      await saveDeviceBottleSettings(authenticatedUser.uid,deviceMac,{bottleCalibrationStatus:'calibrated',bottleName:'IN USE',bottleLearningEnabled:true});
+      return;
+    }
+    const enabled=Boolean(detail.enabled);
     const status=await bleClient.sendAndRead(enabled?'BOTTLE:LEARN_START':'BOTTLE:LEARN_CANCEL');
-    if(status.startsWith('ERROR:'))throw new Error(status);
-
-    await saveDeviceBottleSettings(authenticatedUser.uid,deviceMac,isCalibration
-      ? {bottleCalibrationStatus:'calibrated',bottleName:'IN USE',bottleLearningEnabled:true}
-      : {bottleLearningEnabled:enabled});
-    toast(isCalibration?'Bottle calibrated and in use':`Water consumption learning ${enabled?'enabled':'disabled'}`);
+    if(status.startsWith('ERROR:'))throw new DeviceReplyError(status);
+    await saveDeviceBottleSettings(authenticatedUser.uid,deviceMac,{bottleLearningEnabled:enabled});
+    toast(`Water tracking ${enabled?'turned on':'turned off'}`);
   })().then(()=>detail.resolve(),error=>{
-    const message=error instanceof Error?error.message:'The bottle command failed';
+    const message=userMessage(error,"Bottle setup didn't finish. Try again.");
     detail.reject(error);
     toast(message);
+  });
+});
+window.addEventListener('frost-bottle-cancel',()=>{
+  if(isCurrentMount()&&bleClient?.isConnected)void bleClient.sendAndRead('BOTTLE:LEARN_CANCEL').catch(error=>console.error('Bottle setup could not be cancelled.',error));
+});
+window.addEventListener('frost-sounds-action',event=>{
+  if(!isCurrentMount())return;
+  const detail=event.detail;
+  if(detail.type==='finish'){
+    if(bleClient?.isConnected)void bleClient.sendAndRead('AUDIO:UPLOAD_STOP').catch(error=>console.error('Adding sounds could not be finished.',error));
+    return;
+  }
+  void (async()=>{
+    if(!bleClient?.isConnected)throw new Error(DEVICE_MESSAGES.notConnected);
+    const saved=await runSoundsUpload(bleClient,status=>{
+      if(status.step==='saved')toast(DEVICE_MESSAGES.soundsSaved);
+      detail.onStatus(status);
+    });
+    if(!saved)toast(soundsSavedMessage(saved));
+  })().then(()=>detail.resolve(),error=>{
+    toast(userMessage(error,"Couldn't save the sounds, please try again."));
+    detail.reject(error);
   });
 });
 window.addEventListener('frost-quick-action',event=>{
@@ -2286,7 +2335,7 @@ window.addEventListener('frost-quick-action',event=>{
     const ssid=String(action.ssid||'').trim();
     const password=String(action.password||'');
     if(!ssid||ssid.includes('|')||password.includes('|')){toast('Enter a Wi-Fi name and password without |');return;}
-    runQuickCommand(`WIFI:SET:${ssid}|${password}`,'Wi-Fi credentials saved');
+    runQuickCommand(`WIFI:SET:${ssid}|${password}`,'Wi-Fi details saved on Aura');
   }
   if(action.type==='bottle-control'){
     const command = action.enabled ? 'BOTTLE:LEARN_START' : 'BOTTLE:LEARN_CANCEL';
@@ -2295,7 +2344,7 @@ window.addEventListener('frost-quick-action',event=>{
   }
   if(action.type==='dnd'){
     if(!bleClient?.isConnected){
-      toast('Connect a FROST Aura device first');
+      toast('Connect your FROST Aura first.');
       return;
     }
     const nextEnabled = !dndOn;
@@ -2310,7 +2359,7 @@ window.addEventListener('frost-quick-action',event=>{
       });
     }
   }
-  if(action.type==='update')runQuickCommand('OTA:START','Firmware update started');
+  if(action.type==='update')runQuickCommand('OTA:START','Update started. Keep Aura plugged in.');
 });
 
 /* ================= chrome: tabs, chip, grid, dirty ================= */

@@ -4,6 +4,9 @@ import { mountFrost } from './legacy';
 import HeaderControls from './components/HeaderControls';
 import DeviceFirmwareActions from './components/DeviceFirmwareActions';
 import DeviceBottleControls, { type BottleControlAction } from './components/DeviceBottleControls';
+import DeviceSounds from './components/DeviceSounds';
+import FirstUseGuide, { shouldOfferGuide } from './components/FirstUseGuide';
+import type { SoundsStatus } from './deviceMessages';
 import DeviceBinding from './components/DeviceBinding';
 import { ConfigureClockPanel, ConfigureSidePanel } from './pages/ConfigurePage';
 import ChallengesPage from './features/challenges/ChallengesPage';
@@ -17,6 +20,7 @@ export default function HomeScreen({ user }: { user: User }) {
   const dashboardRef = useRef<HTMLDivElement>(null);
   const headerControlsRoot = useRef<Root | null>(null);
   const bottleControlsRoot = useRef<Root | null>(null);
+  const soundsRoot = useRef<Root | null>(null);
   const deviceBindingRoot = useRef<Root | null>(null);
   const deviceFirmwareActionsRoot = useRef<Root | null>(null);
   const configureClockRoot = useRef<Root | null>(null);
@@ -104,8 +108,12 @@ export default function HomeScreen({ user }: { user: User }) {
     />,
   ), [dispatchQuickAction]);
 
-  const runBottleAction = useCallback((action: BottleControlAction) => new Promise<void>((resolve, reject) => {
-    window.dispatchEvent(new CustomEvent('frost-bottle-action', { detail: { ...action, resolve, reject } }));
+  const runBottleAction = useCallback((action: BottleControlAction, onStep?: (text: string) => void) => new Promise<void>((resolve, reject) => {
+    window.dispatchEvent(new CustomEvent('frost-bottle-action', { detail: { ...action, onStep, resolve, reject } }));
+  }), []);
+
+  const addSounds = useCallback((onStatus: (status: SoundsStatus) => void) => new Promise<void>((resolve, reject) => {
+    window.dispatchEvent(new CustomEvent('frost-sounds-action', { detail: { type: 'start', onStatus, resolve, reject } }));
   }), []);
 
   const renderBottleControls = useCallback((deviceConnected: boolean) => bottleControlsRoot.current?.render(
@@ -114,6 +122,7 @@ export default function HomeScreen({ user }: { user: User }) {
       uid={user.uid}
       macAddress={macAddress}
       onAction={runBottleAction}
+      onCancel={() => window.dispatchEvent(new CustomEvent('frost-bottle-cancel'))}
     />,
   ), [user.uid, macAddress, runBottleAction]);
 
@@ -169,6 +178,11 @@ export default function HomeScreen({ user }: { user: User }) {
       bottleControlsRoot.current = createRoot(bottleControlsHost);
     }
 
+    const soundsHost = dashboard.querySelector<HTMLElement>('#device-sounds-root');
+    if (soundsHost) {
+      soundsRoot.current = createRoot(soundsHost);
+    }
+
     const deviceFirmwareActionsHost = dashboard.querySelector<HTMLElement>('#device-firmware-actions-root');
     if (deviceFirmwareActionsHost) {
       deviceFirmwareActionsRoot.current = createRoot(deviceFirmwareActionsHost);
@@ -188,6 +202,8 @@ export default function HomeScreen({ user }: { user: User }) {
       headerControlsRoot.current = null;
       bottleControlsRoot.current?.unmount();
       bottleControlsRoot.current = null;
+      soundsRoot.current?.unmount();
+      soundsRoot.current = null;
       deviceBindingRoot.current?.unmount();
       deviceBindingRoot.current = null;
       deviceFirmwareActionsRoot.current?.unmount();
@@ -225,5 +241,35 @@ export default function HomeScreen({ user }: { user: User }) {
     renderBottleControls(isDeviceConnected);
   }, [isDeviceConnected, renderBottleControls]);
 
-  return <main ref={dashboardRef} aria-label="FROST Aura device dashboard" />;
+  useEffect(() => {
+    soundsRoot.current?.render(<DeviceSounds
+      isDeviceConnected={isDeviceConnected}
+      onAdd={addSounds}
+      onFinish={() => window.dispatchEvent(new CustomEvent('frost-sounds-action', { detail: { type: 'finish' } }))}
+    />);
+  }, [isDeviceConnected, addSounds]);
+
+  // The guide is for a first use: an account that has synced before never sees it, unless it opens the QR code's address again.
+  const [guideDone, setGuideDone] = useState(false);
+  const guideOpen = !guideDone && !configLoading && !configError && shouldOfferGuide(user.uid, Boolean(storedDeviceConfig));
+  // Once open it stays open, even though connecting reloads the schedule.
+  const [guideStarted, setGuideStarted] = useState(false);
+  if (guideOpen && !guideStarted) setGuideStarted(true);
+
+  const addGuideHabits = (names: string[]) => {
+    const store = myDayStore.current;
+    if (!store) return;
+    const listed = new Set(store.getSnapshot().habits.map((habit) => habit.name));   // someone who reopens the guide keeps what they have
+    names.filter((name) => !listed.has(name)).forEach((name) => store.addTemplate(name));
+  };
+
+  return <>
+    <main ref={dashboardRef} aria-label="FROST Aura device dashboard" />
+    {guideStarted && !guideDone && <FirstUseGuide
+      uid={user.uid}
+      connected={isDeviceConnected}
+      onAddHabits={addGuideHabits}
+      onDone={() => setGuideDone(true)}
+    />}
+  </>;
 }
