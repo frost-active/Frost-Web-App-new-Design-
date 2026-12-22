@@ -87,7 +87,7 @@ class FrostSessionTest {
     @Test fun `json upload fails when the device does not apply it`() = runTest {
         val link = FakeLink(ArrayDeque(listOf("OK:JSON_BEGIN", "ERROR:BAD")))
         val e = runCatching { FrostSession(link).sendJsonConfiguration(buildJsonObject { put("a", 1) }) }.exceptionOrNull()
-        assertTrue(e is FrostProtocolException && e.message!!.contains("ERROR:BAD"))
+        assertTrue(e is FrostProtocolException && e.status == "ERROR:BAD" && "ERROR" !in e.message!!)
     }
 
     @Test fun `today statistics are paged until the end marker`() = runTest {

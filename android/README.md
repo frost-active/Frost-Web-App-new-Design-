@@ -20,7 +20,7 @@ Nothing in Firestore rules, indexes or Cloud Functions is changed by this app.
 
 ## Run the checks
 ```bash
-./gradlew :app:testDebugUnitTest      # 73 JVM tests: device JSON, parsers, BLE protocol, challenges, edits, Aura assistant
+./gradlew :app:testDebugUnitTest      # JVM tests: device JSON, parsers, BLE protocol, pairing, messages, challenges, edits, Aura assistant
 ./gradlew :app:assembleDebug          # debug APK
 ./gradlew :app:bundleRelease          # Play Store bundle (.aab)
 ```
@@ -45,6 +45,9 @@ Nothing in Firestore rules, indexes or Cloud Functions is changed by this app.
 The ✦ button on *Your day* opens Aura, the same AI schedule assistant as the web app. It posts the sentence plus the current device JSON to `BuildConfig.AURA_AI_URL` (the web's `frost-ai-eehc.onrender.com/parse`), and `domain/assistant/AuraScheduler.kt` is a line-by-line port of `aiHabitConfig.ts` (follow-up questions, requested days and streaks, Take Pill template cleanup). Answers land in the draft only, like the web; the user reviews and taps **Sync**.
 
 ## Protocol parity notes
-* No hardware commands were invented. Everything comes from `frost.py` plus the three the web app also uses: `DND:ON|OFF`, `BIND:OK`, `SET:GOAL <ml>`.
+* No hardware commands were invented. Everything comes from `frost.py` plus those the web app also uses: `DND:ON|OFF`, `BIND:OK`, `SET:GOAL <ml>`, `ERRORS:GET`, `AUDIO:UPLOAD_*`.
+* Firmware with pairing answers `ERROR:NOT_ENCRYPTED` to any change until the phone is bonded. `FrostSession` then bonds (no code) and sends the command again. Setting the clock at connect is the first change, so that is where pairing happens.
+* Newer firmware answers `OK:JSON_QUEUED` first and `OK:JSON_APPLIED` once a schedule is in use; only the second counts as synced.
+* Every text about the device comes from `domain/ble/DeviceMessages.kt`. Never show a raw reply, except under *Advanced → Custom firmware command*.
 * The web exporter writes `cycles: 1` in every Pomodoro lap (laps never carry a `cycles` field). The Android builder copies that byte-for-byte (`DeviceJsonBuilder.POMODORO_LAP_CYCLES_ON_WIRE`). **Confirm with the firmware owner whether this is intended** — if not, fix it in both clients.
 * Re-binding an already-owned device is skipped on Android (the web's `set(merge)` would be rejected by the `update: false` rule).

@@ -64,7 +64,7 @@ class DeviceRepository @Inject constructor(private val paths: FirestorePaths) {
         val m = mac?.trim().orEmpty()
         if (m.isEmpty()) return OwnershipCheck(false, "Connect your Frost device before syncing.")
         val snap = paths.binding(m).get().await()
-        if (!snap.exists()) return OwnershipCheck(false, "This Frost device is not bound to your account yet. Bind the device before syncing.")
+        if (!snap.exists()) return OwnershipCheck(false, "This Aura is not linked to your account yet. Link it on the Device tab first.")
         val owner = snap.getString("boundUid")
         if (!owner.isNullOrEmpty() && owner != uid) return OwnershipCheck(false, OTHER_ACCOUNT)
         return OwnershipCheck(true)

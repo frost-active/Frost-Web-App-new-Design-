@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.frostactive.aura.data.repo.SavedState
 import com.frostactive.aura.data.repo.SyncUiState
 import com.frostactive.aura.data.model.SyncResult
+import com.frostactive.aura.domain.ble.DeviceMessages
 import com.frostactive.aura.domain.habit.Habit
 import com.frostactive.aura.domain.habit.HabitKind
 import com.frostactive.aura.feature.assistant.AuraFab
@@ -40,7 +41,7 @@ fun HabitsScreen(onEdit: (String) -> Unit, onConnect: () -> Unit, snackbar: Snac
         when (val r = s.sync) {
             is SyncUiState.Done -> { snackbar.showSnackbar(when (val x = r.result) {
                 SyncResult.UpToDate -> "Your schedule is already up to date."
-                SyncResult.Synced -> "Schedule synced to your FROST Aura"
+                SyncResult.Synced -> DeviceMessages.HABITS_UPDATED
                 is SyncResult.NotSaved -> x.message }); vm.clearSync() }
             is SyncUiState.Failed -> { snackbar.showSnackbar(r.message); vm.clearSync() }
             else -> Unit

@@ -147,7 +147,7 @@ class AppDataHub @Inject constructor(
                 SyncUiState.Done(r)
             } catch (e: SyncValidationException) { SyncUiState.Failed(e.message ?: "Cannot sync.")
             } catch (e: ScheduleRepository.SyncRefused) { SyncUiState.Failed(e.message ?: "Cannot sync.")
-            } catch (e: Exception) { SyncUiState.Failed(e.message ?: "Configuration upload failed") }
+            } catch (e: Exception) { SyncUiState.Failed(e.message ?: "Your habits couldn't be sent to Aura. Try again.") }
             _sync.value = result
             return result
         } finally { syncMutex.unlock() }
@@ -186,13 +186,26 @@ class AppDataHub @Inject constructor(
                         val sig = stableStringify(DeviceJsonBuilder.build(s.model.schedule, LocalDate.now(), true))
                         if (sig != adoptedSignature) { adoptedSignature = sig; _draft.value = withStoredGoal(s.model.schedule) }
                     }
-                    SavedState.Empty -> if (adoptedSignature != EMPTY) { adoptedSignature = EMPTY; _draft.value = DeviceSchedule.factoryDefault().copy(habitIds = emptySet()) }
+                    SavedState.Empty -> if (adoptedSignature != EMPTY) {
+                        // Habits chosen before Aura was connected (first use) stay; another device's schedule does not.
+                        val chosenBeforeConnecting = adoptedSignature == null && _draft.value.habitIds.isNotEmpty()
+                        adoptedSignature = EMPTY
+                        if (!chosenBeforeConnecting) _draft.value = DeviceSchedule.factoryDefault().copy(habitIds = emptySet())
+                    }
                     SavedState.NoDevice -> adoptedSignature = null
                     else -> Unit
                 }
             }
         }
-        scope.launch { user.collect { refreshBoundMac() } }
+        scope.launch {
+            var lastUid: String? = null
+            user.collect { u ->
+                // a draft belongs to one account
+                if (lastUid != null && u?.uid != lastUid) _draft.value = DeviceSchedule.factoryDefault().copy(habitIds = emptySet())
+                lastUid = u?.uid
+                refreshBoundMac()
+            }
+        }
         // keep the Room cache in step with Firestore for the active device
         scope.launch {
             activeMac.collectLatest { mac -> if (mac != null && user.value != null) runCatching { statistics.mirrorRemote(mac) } }

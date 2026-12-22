@@ -67,14 +67,16 @@ fun DeviceScreen(
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             ConnectionCard(connection, device, doc.deviceName, last?.name, onScan = onScan, onReconnect = gate, onDisconnect = vm::disconnect)
 
+            device?.attention?.let { ErrorBanner(it) }
+
             if (device != null) {
                 when (val b = binding) {
                     is BindingState.Unbound -> GlassCard(accent = Frost.colors.gold) {
-                        Text("Bind your device", style = MaterialTheme.typography.headlineSmall)
+                        Text("Link Aura to your account", style = MaterialTheme.typography.headlineSmall)
                         Spacer(Modifier.height(6.dp))
-                        Text("Binding links this device to your account so your data syncs securely and only you can access it.", style = MaterialTheme.typography.bodyMedium, color = Frost.colors.muted)
+                        Text("Only you can then change its habits and see your history.", style = MaterialTheme.typography.bodyMedium, color = Frost.colors.muted)
                         Spacer(Modifier.height(16.dp))
-                        PrimaryButton("Bind device", vm::bind, loading = busy == "Binding device…", modifier = Modifier.fillMaxWidth())
+                        PrimaryButton("Link Aura", vm::bind, loading = busy == "Binding device…", modifier = Modifier.fillMaxWidth())
                     }
                     is BindingState.OtherAccount -> ErrorBanner("This Frost device is linked to another account. Sign in with the registered account to sync.")
                     is BindingState.Owned -> StatusPill("Bound to your account", Frost.colors.success, icon = Icons.Filled.VerifiedUser)
@@ -83,9 +85,8 @@ fun DeviceScreen(
                 device?.let { d ->
                     GlassCard {
                         InfoLine("Name", doc.deviceName ?: d.name ?: "FROST")
-                        InfoLine("Bluetooth MAC", d.mac ?: "—")
+                        InfoLine("Device address", d.mac ?: "—")
                         InfoLine("Firmware", d.firmwareVersion?.let { "v$it" } ?: "Unknown")
-                        InfoLine("Packet size", "${d.mtu - 3} bytes")
                         if (doc.firmwareUpdateAvailable) { Spacer(Modifier.height(8.dp)); StatusPill("Update ${doc.latestFirmwareVersion ?: ""} available", Frost.colors.gold, icon = Icons.Filled.SystemUpdate) }
                     }
                 }
@@ -96,6 +97,7 @@ fun DeviceScreen(
                 val enabled = device != null
                 SettingRow("Rename device", "Choose a friendly name", Icons.Filled.Edit, onClick = if (enabled) ({ onOpen("device/rename") }) else null)
                 Divider(); SettingRow("Audio & Do Not Disturb", "Volume, quiet hours", Icons.Filled.VolumeUp, onClick = if (enabled) ({ onOpen("device/audio") }) else null)
+                Divider(); SettingRow("Sounds", "Add your own MP3 files", Icons.Filled.LibraryMusic, onClick = if (enabled) ({ onOpen("device/sounds") }) else null)
                 Divider(); SettingRow("Water bottle", "Calibration & consumption tracking", Icons.Filled.WaterDrop, onClick = if (enabled) ({ onOpen("device/bottle") }) else null)
                 Divider(); SettingRow("Wi-Fi", "Needed for firmware updates", Icons.Filled.Wifi, onClick = if (enabled) ({ onOpen("device/wifi") }) else null)
                 Divider(); SettingRow("Firmware", doc.firmwareVersion?.let { "Version $it" } ?: "Check for updates", Icons.Filled.SystemUpdate, onClick = if (enabled) ({ onOpen("device/ota") }) else null)
@@ -122,7 +124,7 @@ fun ConnectionCard(
     val (title, subtitle, color) = when (state) {
         is ConnectionState.Ready -> Triple(savedName ?: state.device.name ?: "FROST Aura", "Connected", Frost.colors.success)
         is ConnectionState.Connecting -> Triple("Connecting…", state.name ?: "Looking for your device", Frost.colors.gold)
-        is ConnectionState.Handshaking -> Triple("Setting up…", "Reading device details and syncing the clock", Frost.colors.gold)
+        is ConnectionState.Handshaking -> Triple("Setting up…", "Accept the pairing request if your phone shows one", Frost.colors.gold)
         is ConnectionState.Recovering -> Triple("Reconnecting…", "Attempt ${state.attempt} · next try in ${state.retryInMs / 1000}s", Frost.colors.warning)
         is ConnectionState.Failed -> Triple("Not connected", state.message, MaterialTheme.colorScheme.error)
         ConnectionState.Idle -> Triple("Not connected", lastName?.let { "Last used: $it" } ?: "Find your FROST Aura nearby", Frost.colors.muted)

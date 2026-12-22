@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -20,6 +21,7 @@ import com.frostactive.aura.feature.dashboard.HomeScreen
 import com.frostactive.aura.feature.device.*
 import com.frostactive.aura.feature.habits.HabitEditorScreen
 import com.frostactive.aura.feature.habits.HabitsScreen
+import com.frostactive.aura.feature.onboarding.SetupScreen
 import com.frostactive.aura.feature.profile.ProfileScreen
 import com.frostactive.aura.feature.stats.*
 import com.frostactive.aura.ui.components.FrostBackground
@@ -36,7 +38,7 @@ private val Tabs = listOf(
 )
 
 @Composable
-fun FrostMainScaffold() {
+fun FrostMainScaffold(setupPending: Boolean = false, onSetupDone: () -> Unit = {}) {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val backStack by nav.currentBackStackEntryAsState()
@@ -60,13 +62,15 @@ fun FrostMainScaffold() {
                 }
             },
         ) { padding ->
-            FrostNavHost(nav, snackbar, Modifier.padding(bottom = padding.calculateBottomPadding()))
+            FrostNavHost(nav, snackbar, onSetupDone, Modifier.padding(bottom = padding.calculateBottomPadding()))
         }
     }
+    var setupShown by rememberSaveable { mutableStateOf(false) }   // once only, also when the phone is rotated on a later screen
+    LaunchedEffect(Unit) { if (setupPending && !setupShown) { setupShown = true; nav.navigate(Routes.SETUP) { launchSingleTop = true } } }
 }
 
 @Composable
-private fun FrostNavHost(nav: NavHostController, snackbar: SnackbarHostState, modifier: Modifier) {
+private fun FrostNavHost(nav: NavHostController, snackbar: SnackbarHostState, onSetupDone: () -> Unit, modifier: Modifier) {
     fun tab(route: String) { nav.navigate(route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true } }
     NavHost(nav, startDestination = Routes.HOME, modifier = modifier) {
         composable(Routes.HOME) {
@@ -97,9 +101,13 @@ private fun FrostNavHost(nav: NavHostController, snackbar: SnackbarHostState, mo
         }
         composable(Routes.PROFILE) { ProfileScreen(onBack = { nav.popBackStack() }) }
 
+        composable(Routes.SETUP) {
+            SetupScreen(onScan = { nav.navigate(Routes.SCAN) }, onFinished = { onSetupDone(); nav.popBackStack(Routes.SETUP, inclusive = true); tab(Routes.HABITS) }, snackbar = snackbar)
+        }
         composable(Routes.SCAN) { ScanScreen(onBack = { nav.popBackStack() }, onConnected = { nav.popBackStack() }) }
         composable(Routes.RENAME) { RenameScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.AUDIO) { AudioScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.SOUNDS) { SoundsScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.BOTTLE) { BottleScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.WIFI) { WifiScreen(onBack = { nav.popBackStack() }) }
         composable(Routes.OTA) { OtaScreen(onBack = { nav.popBackStack() }) }

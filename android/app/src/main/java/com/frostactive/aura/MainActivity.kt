@@ -41,7 +41,8 @@ class RootViewModel @Inject constructor(
 ) : ViewModel() {
     val user: StateFlow<AuthUser?> = auth.user.stateIn(viewModelScope, SharingStarted.Eagerly, auth.current)
     val prefs: StateFlow<AppSettings?> = settings.settings.map<AppSettings, AppSettings?> { it }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-    fun onboardingDone() { viewModelScope.launch { settings.setOnboardingDone(true) } }
+    fun onboardingDone() { viewModelScope.launch { settings.finishOnboarding() } }
+    fun setupDone() { viewModelScope.launch { settings.finishSetup() } }
 }
 
 @AndroidEntryPoint
@@ -70,7 +71,7 @@ private fun FrostRoot(vm: RootViewModel = hiltViewModel()) {
             else -> {
                 LaunchedEffect(Unit) { vm.notifier.start() }
                 LaunchedEffect(p.dailySummary, p.dailySummaryHour) { DailySummaryWorker.schedule(context, p.dailySummaryHour, p.dailySummary) }
-                FrostMainScaffold()
+                FrostMainScaffold(setupPending = p.setupPending, onSetupDone = vm::setupDone)
             }
         }
     }

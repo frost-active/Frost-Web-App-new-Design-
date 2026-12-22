@@ -21,10 +21,15 @@ import androidx.compose.ui.platform.LocalContext
 private data class Page(val icon: ImageVector, val title: String, val body: String)
 
 private val Pages = listOf(
-    Page(Icons.Filled.AutoAwesome, "Your day, beautifully in rhythm", "FROST Aura gently reminds you to hydrate, stretch, rest your eyes and keep the habits that matter."),
+    Page(Icons.Filled.AutoAwesome, "Welcome to FROST Aura", "Aura sits on your desk, holds your bottle and reminds you of the habits you choose. It already works on its own; this app makes it yours."),
+    Page(Icons.Filled.WaterDrop, "Answer with a sip", "When a reminder appears, take a sip or tap Done in the app. Aura weighs your bottle each time you put it back and adds up what you drink."),
+    Page(Icons.Filled.Schedule, "Your day, your rules", "Pick your habits and their times here, then send them to Aura. It keeps to your day even when your phone is away."),
     Page(Icons.Filled.BluetoothSearching, "Pair with your Aura", "We use Bluetooth to find your device, keep its clock right and send your schedule. We never use Bluetooth to track your location."),
     Page(Icons.Filled.Notifications, "Stay in the loop", "Allow notifications for challenge invitations and your daily summary. You can change this any time."),
 )
+
+/** The pages before this one explain how Aura works and can be skipped; the last two ask for permissions. */
+private const val BLUETOOTH_PAGE = 3
 
 @Composable
 fun OnboardingScreen(onFinished: () -> Unit) {
@@ -56,16 +61,17 @@ fun OnboardingScreen(onFinished: () -> Unit) {
             }
             Spacer(Modifier.height(28.dp))
             PrimaryButton(
-                when (page) { 0 -> "Get started"; 1 -> "Allow Bluetooth"; else -> "Allow notifications" },
+                when { page < BLUETOOTH_PAGE -> "Next"; page == BLUETOOTH_PAGE -> "Allow Bluetooth"; else -> "Allow notifications" },
                 onClick = {
                     when (page) {
-                        1 -> if (BlePermissions.hasAll(context)) page++ else permissions.launch(BlePermissions.required().toTypedArray())
-                        2 -> if (BlePermissions.hasNotifications(context) || BlePermissions.notifications().isEmpty()) page++ else permissions.launch(BlePermissions.notifications().toTypedArray())
+                        BLUETOOTH_PAGE -> if (BlePermissions.hasAll(context)) page++ else permissions.launch(BlePermissions.required().toTypedArray())
+                        BLUETOOTH_PAGE + 1 -> if (BlePermissions.hasNotifications(context) || BlePermissions.notifications().isEmpty()) page++ else permissions.launch(BlePermissions.notifications().toTypedArray())
                         else -> page++
                     }
                 }, modifier = Modifier.fillMaxWidth(),
             )
-            if (page > 0) TextButton(onClick = { page++ }) { Text("Not now", color = Frost.colors.muted) }
+            if (page < BLUETOOTH_PAGE) TextButton(onClick = { page = BLUETOOTH_PAGE }) { Text("Skip", color = Frost.colors.muted) }
+            else TextButton(onClick = { page++ }) { Text("Not now", color = Frost.colors.muted) }
         }
     }
 }

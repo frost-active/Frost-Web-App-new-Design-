@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.frostactive.aura.core.ApplicationScope
 import com.frostactive.aura.data.local.SettingsStore
+import com.frostactive.aura.domain.ble.DeviceMessages
 import com.frostactive.aura.domain.ble.FrostProtocol
 import com.frostactive.aura.domain.ble.FrostSession
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -34,6 +35,8 @@ data class ConnectedDevice(
     val firmwareVersion: String?,
     val otaBusy: Boolean,
     val mtu: Int,
+    /** What the user has to do on Aura ("Aura needs attention. …"), null when all is well. */
+    val attention: String? = null,
 )
 
 sealed interface DeviceEvent {
@@ -43,7 +46,8 @@ sealed interface DeviceEvent {
 }
 
 /**
- * Owns the single BLE session. Handshake on connect (web-app order): `MAC:GET` → `SET <time>` → `OTA:INFO`.
+ * Owns the single BLE session. Handshake on connect (web-app order): `MAC:GET` → `SET <time>` → `OTA:INFO` → `ERRORS:GET`.
+ * Setting the time is the first change, so that is where a new phone gets paired.
  * Unexpected drops are recovered with exponential back-off until the user disconnects explicitly.
  */
 @Singleton
@@ -112,9 +116,10 @@ class FrostDeviceManager @Inject constructor(
 
     private suspend fun handshake(s: FrostSession, c: FrostGattClient, address: String, name: String?): ConnectedDevice {
         val mac = s.readMac()
-        try { s.syncTime() } catch (e: Exception) { _events.tryEmit(DeviceEvent.TimeSyncFailed(e.message ?: "Device time could not be synchronized")) }
+        try { s.syncTime() } catch (e: Exception) { _events.tryEmit(DeviceEvent.TimeSyncFailed(e.message ?: "Aura's clock couldn't be set. Reconnect to try again.")) }
         val ota = try { FrostProtocol.parseOtaInfo(s.otaInfo()) } catch (_: Exception) { FrostProtocol.OtaInfo(null, false) }
-        return ConnectedDevice(address, name, mac, ota.version, ota.busy, c.mtu)
+        val attention = try { s.readAttention() } catch (_: Exception) { null }
+        return ConnectedDevice(address, name, mac, ota.version, ota.busy, c.mtu, attention)
     }
 
     private fun fail(message: String): Result<ConnectedDevice> {
@@ -142,7 +147,7 @@ class FrostDeviceManager @Inject constructor(
         recoveryJob?.cancel()
         recoveryJob = scope.launch {
             val auto = settings.settings.first().autoReconnect
-            if (!auto) { _state.value = ConnectionState.Failed("Device disconnected."); return@launch }
+            if (!auto) { _state.value = ConnectionState.Failed("Aura disconnected."); return@launch }
             var attempt = 0
             while (isActive && wantsConnection && attempt < MAX_RECOVERY_ATTEMPTS) {
                 attempt++
@@ -163,7 +168,7 @@ class FrostDeviceManager @Inject constructor(
      */
     suspend fun <T> withSession(block: suspend (FrostSession) -> T): T = sessionLock.withLock {
         val s = session
-        if (s == null || !s.isConnected) throw FrostBleException("Connect your FROST device first.")
+        if (s == null || !s.isConnected) throw FrostBleException(DeviceMessages.NOT_CONNECTED)
         block(s)
     }
 

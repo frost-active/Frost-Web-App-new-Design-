@@ -7,6 +7,7 @@ import com.frostactive.aura.data.local.SettingsStore
 import com.frostactive.aura.data.model.BindingState
 import com.frostactive.aura.data.model.DeviceDoc
 import com.frostactive.aura.data.repo.*
+import com.frostactive.aura.domain.ble.DeviceMessages
 import com.frostactive.aura.domain.ble.FrostProtocol
 import com.frostactive.aura.domain.ble.FrostSession
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -31,6 +32,7 @@ class DeviceViewModel @Inject constructor(
     private val devices: DeviceRepository,
     private val firmware: FirmwareRepository,
     private val settings: SettingsStore,
+    private val tasks: DeviceTaskCenter,
 ) : ViewModel() {
 
     val connection: StateFlow<ConnectionState> = manager.state
@@ -53,15 +55,20 @@ class DeviceViewModel @Inject constructor(
     private val _reply = MutableStateFlow<DeviceReply?>(null)
     val reply: StateFlow<DeviceReply?> = _reply.asStateFlow()
 
+    /** The bottle setup step Aura is waiting for; null when no setup is running. */
+    val bottleStep: StateFlow<String?> = tasks.bottleStep
+    val sounds: StateFlow<SoundsUi> = tasks.sounds
+
     private var scanJob: Job? = null
 
     init {
+        viewModelScope.launch { tasks.messages.collect { _messages.tryEmit(it) } }
         viewModelScope.launch {
             manager.events.collect { e ->
                 when (e) {
                     is DeviceEvent.TimeSyncFailed -> _messages.tryEmit(e.reason)
-                    is DeviceEvent.Disconnected -> if (e.unexpected) _messages.tryEmit("Device disconnected")
-                    is DeviceEvent.Connected -> _messages.tryEmit("Connected to ${e.device.name ?: "FROST"}")
+                    is DeviceEvent.Disconnected -> if (e.unexpected) _messages.tryEmit("Aura disconnected")
+                    is DeviceEvent.Connected -> _messages.tryEmit(DeviceMessages.CONNECTED)
                 }
             }
         }
@@ -99,7 +106,7 @@ class DeviceViewModel @Inject constructor(
     // ---- binding ------------------------------------------------------------------------------------
 
     fun bind() = run("Binding device…") {
-        hub.bindConnectedDevice().onSuccess { _messages.tryEmit("Device bound to your account") }.onFailure { _messages.tryEmit(it.message ?: "Binding failed") }
+        hub.bindConnectedDevice().onSuccess { _messages.tryEmit("Aura is linked to your account") }.onFailure { _messages.tryEmit(it.message ?: "Aura couldn't be linked. Try again.") }
     }
 
     // ---- device operations -----------------------------------------------------------------------------
@@ -108,7 +115,7 @@ class DeviceViewModel @Inject constructor(
         if (_busy.value != null) return
         viewModelScope.launch {
             _busy.value = label
-            try { block() } catch (e: Exception) { _messages.tryEmit(e.message ?: "Device command failed") } finally { _busy.value = null }
+            try { block() } catch (e: Exception) { _messages.tryEmit(e.message ?: "Aura couldn't do that. Try again.") } finally { _busy.value = null }
         }
     }
 
@@ -129,7 +136,7 @@ class DeviceViewModel @Inject constructor(
     /** Read-only query shown in the reply sheet. */
     fun query(title: String, vararg commands: String) = run(title) {
         val lines = manager.withSession { s -> commands.map { c -> c to s.command(c) } }
-        _reply.value = DeviceReply(title, lines.map { (c, r) -> "$c\n$r" })
+        _reply.value = DeviceReply(title, lines.map { (_, r) -> DeviceMessages.describe(r) }.distinct())
     }
 
     fun dismissReply() { _reply.value = null }
@@ -146,7 +153,7 @@ class DeviceViewModel @Inject constructor(
     fun saveWifi(ssid: String, password: String) = run("Saving Wi-Fi…") {
         val cmd = try { FrostProtocol.wifiSet(ssid, password) } catch (e: IllegalArgumentException) { _messages.tryEmit(e.message ?: "Invalid Wi-Fi details"); return@run }
         manager.withSession { it.command(cmd) }
-        _messages.tryEmit("Wi-Fi credentials saved")
+        _messages.tryEmit("Wi-Fi details saved on Aura")
     }
 
     fun wifiStatus() = query("Wi-Fi status", FrostProtocol.WIFI_STATUS)
@@ -167,26 +174,32 @@ class DeviceViewModel @Inject constructor(
     fun otaInfo() = query("Firmware information", FrostProtocol.OTA_INFO)
     fun otaCheck() = query("Check for update", FrostProtocol.OTA_CHECK)
     fun otaStatus() = query("Update status", FrostProtocol.OTA_STATUS)
-    fun otaStart() = quick("Starting update…", FrostProtocol.OTA_START, "Firmware update started")
+    fun otaStart() = quick("Starting update…", FrostProtocol.OTA_START, "Update started. Keep Aura plugged in.")
     fun otaCancel() = query("Cancel update", FrostProtocol.OTA_CANCEL)
 
     // Bottle (web: BOTTLE:LEARN_* then bottle flags in the device doc)
-    fun calibrateBottle() = run("Starting calibration…") {
-        val (uid, mac) = requireOwned()
-        manager.withSession { it.command(FrostProtocol.BOTTLE_LEARN_START) }
-        devices.saveBottle(uid, mac, calibrated = true, learning = true)
-        _messages.tryEmit("Bottle calibration started — follow the steps on the device display")
+    fun calibrateBottle() {
+        viewModelScope.launch {
+            try { val (uid, mac) = requireOwned(); tasks.setUpBottle(uid, mac) }
+            catch (e: Exception) { _messages.tryEmit(e.message ?: "Bottle setup couldn't start. Try again.") }
+        }
     }
+    fun cancelBottle() = tasks.cancelBottle()
+
+    // Sounds (AUDIO:UPLOAD_*; the files go to the page Aura serves on its own Wi-Fi)
+    fun addSounds() = tasks.addSounds()
+    fun finishSounds() = tasks.finishSounds()
+
     fun setLearning(enabled: Boolean) = run("Updating water learning…") {
         val (uid, mac) = requireOwned()
         manager.withSession { it.command(if (enabled) FrostProtocol.BOTTLE_LEARN_START else FrostProtocol.BOTTLE_LEARN_CANCEL) }
         devices.saveBottle(uid, mac, calibrated = null, learning = enabled)
-        _messages.tryEmit("Water consumption learning ${if (enabled) "enabled" else "disabled"}")
+        _messages.tryEmit("Water tracking ${if (enabled) "turned on" else "turned off"}")
     }
     fun bottleStatus() = query("Bottle calibration", FrostProtocol.BOTTLE_STATUS)
     fun consumptionStatus() = query("Consumption tracking", FrostProtocol.CONSUMPTION_STATUS)
     fun setTracking(enabled: Boolean) = quick("Updating tracking…", if (enabled) FrostProtocol.CONSUMPTION_ENABLE else FrostProtocol.CONSUMPTION_DISABLE,
-        if (enabled) "Consumption tracking enabled" else "Consumption tracking disabled")
+        if (enabled) "Water tracking turned on" else "Water tracking turned off")
     fun resetDailyConsumption() = quick("Resetting…", FrostProtocol.CONSUMPTION_RESET, "Daily consumption reset")
     fun setDeviceGoal(ml: Int) = run("Setting goal…") {
         val cmd = try { FrostProtocol.setConsumptionGoal(ml) } catch (e: IllegalArgumentException) { _messages.tryEmit(e.message ?: "Invalid goal"); return@run }
@@ -195,7 +208,7 @@ class DeviceViewModel @Inject constructor(
     }
 
     // Time + statistics + advanced
-    fun syncTime() = run("Syncing time…") { manager.withSession { it.syncTime() }; _messages.tryEmit("Device time synchronized") }
+    fun syncTime() = run("Syncing time…") { manager.withSession { it.syncTime() }; _messages.tryEmit("Aura's clock is set") }
     fun deviceInfo() = query("Device information", FrostProtocol.DEVICE_GET, FrostProtocol.DEVICE_NAME_GET, FrostProtocol.MAC_GET)
     fun resetTodayStats() = quick("Resetting statistics…", FrostProtocol.STATS_RESET, "Today's statistics were reset")
     fun clearStatsHistory() = quick("Clearing history…", FrostProtocol.STATS_HISTORY_CLEAR, "Statistics history cleared")

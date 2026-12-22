@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.bluetooth.*
 import android.content.Context
 import android.os.Build
+import com.frostactive.aura.domain.ble.DeviceMessages
 import com.frostactive.aura.domain.ble.FrostLink
 import com.frostactive.aura.domain.ble.FrostProtocol
 import kotlinx.coroutines.*
@@ -27,6 +28,7 @@ class FrostGattClient(
     private val opLock = Mutex()
 
     private var gatt: BluetoothGatt? = null
+    private var target: BluetoothDevice? = null
     private var characteristic: BluetoothGattCharacteristic? = null
     @Volatile private var connected = false
     @Volatile private var closedByUs = false
@@ -51,7 +53,7 @@ class FrostGattClient(
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     val wasUp = connected
                     connected = false; characteristic = null
-                    val ex = FrostBleException("Disconnected (status $status)")
+                    val ex = FrostBleException("Aura disconnected. Keep it close and switched on, then connect again.")
                     connectWaiter?.completeExceptionally(ex)
                     mtuWaiter?.completeExceptionally(ex); readWaiter?.completeExceptionally(ex); writeWaiter?.completeExceptionally(ex)
                     g.close(); if (gatt === g) gatt = null
@@ -71,7 +73,7 @@ class FrostGattClient(
             characteristic = g.services.asSequence().mapNotNull { it.getCharacteristic(charUuid) }.firstOrNull()
             if (characteristic == null) {
                 connectWaiter?.completeExceptionally(
-                    FrostBleException("Connected, but characteristic ${FrostProtocol.CHAR_UUID} was not found. Is this a FROST device?"),
+                    FrostBleException("This device doesn't look like a FROST Aura. Choose your Aura from the list."),
                 )
             } else connectWaiter?.complete(Unit)
         }
@@ -92,17 +94,18 @@ class FrostGattClient(
 
     private fun finishRead(status: Int, value: ByteArray) {
         if (status == BluetoothGatt.GATT_SUCCESS) readWaiter?.complete(value)
-        else readWaiter?.completeExceptionally(FrostBleException("Read failed (status $status)"))
+        else readWaiter?.completeExceptionally(FrostBleException(DeviceMessages.NO_ANSWER))
     }
 
     private fun failConnect(status: Int) {
-        connectWaiter?.completeExceptionally(FrostBleException("Could not connect (status $status). Move closer and try again."))
+        connectWaiter?.completeExceptionally(FrostBleException("Couldn't connect to Aura. Move closer and try again."))
         gatt?.let { runCatching { it.disconnect() } }
     }
 
     /** Connects, negotiates MTU, discovers services and locates the FROST characteristic. */
     suspend fun connect(device: BluetoothDevice, timeoutMs: Long = CONNECT_TIMEOUT_MS) {
         closedByUs = false
+        target = device
         val waiter = CompletableDeferred<Unit>().also { connectWaiter = it }
         val g = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
         else device.connectGatt(context, false, callback)
@@ -120,8 +123,7 @@ class FrostGattClient(
         val c = requireChar()
         val bytes = command.toByteArray(Charsets.UTF_8)
         if (bytes.size > maxPayload) throw FrostBleException(
-            "The phone and device agreed on a ${mtu}-byte Bluetooth packet size, which is too small for this command (${bytes.size} bytes). " +
-                "Reconnect and try again.",
+            "The connection to Aura is too slow for this. Disconnect, connect again and retry.",
         )
         val waiter = CompletableDeferred<Int>().also { writeWaiter = it }
         val started = if (Build.VERSION.SDK_INT >= 33) {
@@ -133,7 +135,7 @@ class FrostGattClient(
                 gatt?.writeCharacteristic(c) == true
             }
         }
-        if (!started) throw FrostBleException("The command could not be sent. Check the connection.")
+        if (!started) throw FrostBleException("Aura couldn't be reached. Check the connection and try again.")
         // Some stacks never call back for no-response writes: don't fail, just pace.
         withTimeoutOrNull(WRITE_CALLBACK_TIMEOUT_MS) { waiter.await() }
         delay(FrostProtocol.WRITE_DELAY_MS)
@@ -143,15 +145,40 @@ class FrostGattClient(
         val c = requireChar()
         delay(FrostProtocol.STATUS_DELAY_MS)
         val waiter = CompletableDeferred<ByteArray>().also { readWaiter = it }
-        if (gatt?.readCharacteristic(c) != true) throw FrostBleException("The device status could not be read.")
+        if (gatt?.readCharacteristic(c) != true) throw FrostBleException(DeviceMessages.NO_ANSWER)
         val bytes = try { withTimeout(READ_TIMEOUT_MS) { waiter.await() } }
-        catch (e: TimeoutCancellationException) { throw FrostBleException("The device did not answer in time.", e) }
+        catch (e: TimeoutCancellationException) { throw FrostBleException(DeviceMessages.NO_ANSWER, e) }
         String(bytes, Charsets.UTF_8).trim()
     }
 
+    /**
+     * Bonds with the device ("Just Works": no code, Android may show a request to accept). Aura asks for this itself
+     * when it refuses a command, so bonding may already be under way; then only wait for it.
+     */
+    override suspend fun pair(): Boolean {
+        val device = target ?: return false
+        if (device.bondState == BluetoothDevice.BOND_BONDED) return true   // Android turns encryption on by itself
+        if (device.bondState == BluetoothDevice.BOND_NONE) device.createBond()
+        return withTimeoutOrNull(PAIR_TIMEOUT_MS) {
+            var bonding = false
+            var idle = 0
+            while (true) {
+                delay(PAIR_POLL_MS)
+                if (!connected) throw FrostBleException("Aura disconnected while pairing. Connect again and accept the pairing request.")
+                when (device.bondState) {
+                    BluetoothDevice.BOND_BONDED -> return@withTimeoutOrNull true
+                    BluetoothDevice.BOND_BONDING -> bonding = true
+                    // refused by the user, or it never started
+                    else -> if (bonding || ++idle > PAIR_START_POLLS) return@withTimeoutOrNull false
+                }
+            }
+            @Suppress("UNREACHABLE_CODE") false
+        } ?: false
+    }
+
     private fun requireChar(): BluetoothGattCharacteristic {
-        if (!connected) throw FrostBleException("BLE device is not connected.")
-        return characteristic ?: throw FrostBleException("BLE device is not ready.")
+        if (!connected) throw FrostBleException(DeviceMessages.NOT_CONNECTED)
+        return characteristic ?: throw FrostBleException(DeviceMessages.NOT_CONNECTED)
     }
 
     fun close() {
@@ -166,5 +193,8 @@ class FrostGattClient(
         const val CONNECT_TIMEOUT_MS = 20_000L
         const val READ_TIMEOUT_MS = 5_000L
         const val WRITE_CALLBACK_TIMEOUT_MS = 1_500L
+        const val PAIR_TIMEOUT_MS = 45_000L
+        const val PAIR_POLL_MS = 250L
+        const val PAIR_START_POLLS = 20
     }
 }

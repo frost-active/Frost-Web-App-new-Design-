@@ -18,6 +18,8 @@ data class LastDevice(val address: String, val name: String?, val mac: String?)
 
 data class AppSettings(
     val onboardingDone: Boolean = false,
+    /** The connect + choose habits steps are still to do. Only set for a new install, so an update never shows them. */
+    val setupPending: Boolean = false,
     val theme: ThemeMode = ThemeMode.DARK,
     val challengeNotifications: Boolean = true,
     val dailySummary: Boolean = true,
@@ -31,6 +33,7 @@ data class AppSettings(
 class SettingsStore @Inject constructor(@ApplicationContext private val context: Context) {
     private object K {
         val onboarding = booleanPreferencesKey("onboarding_done")
+        val setupPending = booleanPreferencesKey("setup_pending")
         val theme = stringPreferencesKey("theme")
         val challengeNotif = booleanPreferencesKey("challenge_notifications")
         val summary = booleanPreferencesKey("daily_summary")
@@ -45,6 +48,7 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
         AppSettings(
             onboardingDone = p[K.onboarding] ?: false,
+            setupPending = p[K.setupPending] ?: false,
             theme = p[K.theme]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK,
             challengeNotifications = p[K.challengeNotif] ?: true,
             dailySummary = p[K.summary] ?: true,
@@ -60,7 +64,8 @@ class SettingsStore @Inject constructor(@ApplicationContext private val context:
 
     suspend fun update(block: (MutablePreferences) -> Unit) { context.dataStore.edit { block(it) } }
 
-    suspend fun setOnboardingDone(done: Boolean) = update { it[K.onboarding] = done }
+    suspend fun finishOnboarding() = update { it[K.onboarding] = true; it[K.setupPending] = true }
+    suspend fun finishSetup() = update { it[K.setupPending] = false }
     suspend fun setTheme(mode: ThemeMode) = update { it[K.theme] = mode.name }
     suspend fun setChallengeNotifications(on: Boolean) = update { it[K.challengeNotif] = on }
     suspend fun setDailySummary(on: Boolean) = update { it[K.summary] = on }

@@ -86,22 +86,52 @@ fun AudioScreen(onBack: () -> Unit, vm: DeviceViewModel = hiltViewModel()) {
 }
 
 @Composable
+fun SoundsScreen(onBack: () -> Unit, vm: DeviceViewModel = hiltViewModel()) {
+    val s by vm.sounds.collectAsStateWithLifecycle()
+    val browser = androidx.compose.ui.platform.LocalUriHandler.current
+    DeviceSubScreen("Sounds", onBack, vm) { _, connected ->
+        Text("Add your own MP3 files to Aura. Reminders wait while you do this.", style = MaterialTheme.typography.bodyMedium, color = Frost.colors.muted)
+        s.error?.let { ErrorBanner(it) }
+        if (!s.running) PrimaryButton("Add new sounds", vm::addSounds, Modifier.fillMaxWidth(), enabled = connected, icon = Icons.Filled.LibraryMusic)
+        s.access?.let { a ->
+            GlassCard {
+                Text("1. Name each file with a number from 1000.mp3 to 9999.mp3.", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(10.dp))
+                Text("2. In your phone's Wi-Fi settings, join this network. Stay on it even if it says there is no internet.", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(6.dp))
+                Text(a.network, style = MaterialTheme.typography.titleMedium)
+                if (a.password.isNotEmpty()) Text("Password: ${a.password}", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(10.dp))
+                Text("3. Open Aura's page and send your files one at a time.", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(14.dp))
+                PrimaryButton("Open Aura's page", { runCatching { browser.openUri(a.address) } }, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                SecondaryButton("Finish", vm::finishSounds, Modifier.fillMaxWidth(), enabled = connected)
+            }
+        }
+        s.text?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+    }
+}
+
+@Composable
 fun BottleScreen(onBack: () -> Unit, vm: DeviceViewModel = hiltViewModel()) {
     val doc by vm.deviceDoc.collectAsStateWithLifecycle()
+    val step by vm.bottleStep.collectAsStateWithLifecycle()
     var goal by remember { mutableStateOf("") }
     var confirmReset by remember { mutableStateOf(false) }
     DeviceSubScreen("Water bottle", onBack, vm) { busy, connected ->
         GlassCard(accent = if (doc.bottleCalibrated) Frost.colors.success else null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Calibration", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                StatusPill(if (doc.bottleCalibrated) "Calibrated" else "Not calibrated", if (doc.bottleCalibrated) Frost.colors.success else Frost.colors.muted)
+                Text("Your bottle", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                StatusPill(if (doc.bottleCalibrated) "Saved" else "Not set up", if (doc.bottleCalibrated) Frost.colors.success else Frost.colors.muted)
             }
             Spacer(Modifier.height(8.dp))
-            Text("The device will guide you: zero-load offset, empty bottle, full bottle, then capacity. Follow the instructions on its display.", style = MaterialTheme.typography.bodyMedium, color = Frost.colors.muted)
+            Text(step ?: "Aura guides you: take the bottle off, put it on empty, then put it back full.", style = MaterialTheme.typography.bodyMedium, color = Frost.colors.muted)
             Spacer(Modifier.height(14.dp))
-            PrimaryButton(if (doc.bottleCalibrated) "Calibrate again" else "Start calibration", vm::calibrateBottle, Modifier.fillMaxWidth(), enabled = connected, loading = busy == "Starting calibration…")
+            PrimaryButton(if (doc.bottleCalibrated) "Set up again" else "Add your bottle", vm::calibrateBottle, Modifier.fillMaxWidth(), enabled = connected && step == null, loading = step != null)
             Spacer(Modifier.height(8.dp))
-            SecondaryButton("Read calibration", vm::bottleStatus, Modifier.fillMaxWidth(), enabled = connected)
+            if (step != null) SecondaryButton("Cancel setup", vm::cancelBottle, Modifier.fillMaxWidth(), enabled = connected)
+            else SecondaryButton("Check my bottle", vm::bottleStatus, Modifier.fillMaxWidth(), enabled = connected)
         }
         GlassCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -139,14 +169,14 @@ fun WifiScreen(onBack: () -> Unit, vm: DeviceViewModel = hiltViewModel()) {
     var show by remember { mutableStateOf(false) }
     val invalid = '|' in ssid || '|' in password
     DeviceSubScreen("Wi-Fi", onBack, vm) { busy, connected ->
-        Text("Connect your Aura to a 2.4 GHz network. Credentials are saved on the device only; the | character isn't supported.", style = MaterialTheme.typography.bodyMedium, color = Frost.colors.muted)
+        Text("Connect your Aura to a 2.4 GHz network. The details are saved on Aura only; the | character isn't supported.", style = MaterialTheme.typography.bodyMedium, color = Frost.colors.muted)
         GlassCard {
             FrostField(ssid, { ssid = it }, "Network name", Icons.Filled.Wifi, enabled = connected, isError = '|' in ssid)
             Spacer(Modifier.height(12.dp))
             FrostField(password, { password = it }, "Password", Icons.Filled.Lock, enabled = connected, isError = '|' in password,
                 visual = if (show) VisualTransformation.None else PasswordVisualTransformation(), keyboardType = KeyboardType.Password,
                 trailing = { IconButton({ show = !show }) { Icon(if (show) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, "Toggle password") } })
-            if (invalid) Text("SSID and password cannot contain |", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            if (invalid) Text("The network name and password cannot contain |", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(14.dp))
             PrimaryButton("Save Wi-Fi", { vm.saveWifi(ssid, password) }, Modifier.fillMaxWidth(), enabled = connected && ssid.isNotBlank() && !invalid, loading = busy == "Saving Wi-Fi…")
             Spacer(Modifier.height(8.dp))
@@ -176,7 +206,7 @@ fun OtaScreen(onBack: () -> Unit, vm: DeviceViewModel = hiltViewModel()) {
             Text("Install update", style = MaterialTheme.typography.titleMedium)
             Text("The device connects to your saved Wi-Fi and downloads the new firmware. Keep it powered on and don't reset it. Bluetooth may disconnect when it restarts.", style = MaterialTheme.typography.bodySmall, color = Frost.colors.muted)
             Spacer(Modifier.height(12.dp))
-            SecondaryButton("Device: check remote version", vm::otaCheck, Modifier.fillMaxWidth(), enabled = connected)
+            SecondaryButton("Ask Aura to check", vm::otaCheck, Modifier.fillMaxWidth(), enabled = connected)
             Spacer(Modifier.height(8.dp))
             PrimaryButton("Start update", { confirm = true }, Modifier.fillMaxWidth(), enabled = connected, loading = busy == "Starting update…")
             Spacer(Modifier.height(8.dp))

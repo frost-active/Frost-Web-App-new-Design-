@@ -21,9 +21,11 @@ object Routes {
     fun challenge(id: String) = "challenge/${Uri.encode(id)}"
     const val PROFILE = "profile"
 
+    const val SETUP = "setup"
     const val SCAN = "device/scan"
     const val RENAME = "device/rename"
     const val AUDIO = "device/audio"
+    const val SOUNDS = "device/sounds"
     const val BOTTLE = "device/bottle"
     const val WIFI = "device/wifi"
     const val OTA = "device/ota"
